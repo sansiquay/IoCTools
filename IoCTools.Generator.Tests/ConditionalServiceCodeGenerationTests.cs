@@ -183,6 +183,85 @@ public partial class CombinedConditionService : ITestService
         closeParenCount.Should().Be(openParenCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConditionalService_MixedEnvAndConfigSameInterface_ConfigServiceGetsOwnIf(bool configServiceFirst)
+    {
+        // Arrange - two services chosen by environment and one chosen by a configuration value.
+        // The configuration value does not depend on the environment, so its registration must
+        // not be an else-branch of the environment checks (or the other way round).
+        const string environmentServices = @"
+[ConditionalService(Environment = ""Development"")]
+public partial class DevCache : ICache { }
+
+[ConditionalService(Environment = ""Production"")]
+public partial class ProdCache : ICache { }
+";
+        const string configService = @"
+[ConditionalService(ConfigValue = ""Cache:Provider"", Equals = ""Redis"")]
+public partial class RedisCache : ICache { }
+";
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface ICache { }
+" + (configServiceFirst ? configService + environmentServices : environmentServices + configService);
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+
+        const string developmentCheck =
+            "if (string.Equals(environment, \"Development\", StringComparison.OrdinalIgnoreCase))";
+        const string productionCheck =
+            "if (string.Equals(environment, \"Production\", StringComparison.OrdinalIgnoreCase))";
+        const string redisCheck =
+            "if (string.Equals(configuration[\"Cache:Provider\"], \"Redis\", StringComparison.OrdinalIgnoreCase))";
+
+        // Each service has its own statement in both declaration orders: no registration depends
+        // on a condition of another service
+        registration.Should().Contain(redisCheck);
+        registration.Should().Contain(developmentCheck);
+        registration.Should().Contain(productionCheck);
+        registration.Should().NotContain("else if");
+    }
+
+    [Fact]
+    public void ConditionalService_OverlappingEnvironmentLists_EachServiceGetsOwnIf()
+    {
+        // Arrange - both services apply in the Testing environment, so neither can be the
+        // else-branch of the other
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface ITestService { }
+
+[ConditionalService(Environment = ""Development,Testing"")]
+public partial class FirstService : ITestService { }
+
+[ConditionalService(Environment = ""Testing,Production"")]
+public partial class SecondService : ITestService { }
+";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.ITestService, Test.FirstService>()");
+        registration.Should().Contain("AddScoped<Test.ITestService, Test.SecondService>()");
+        registration.Should().NotContain("else if");
+    }
+
     #endregion
 
     #region Using Statements and Imports Tests

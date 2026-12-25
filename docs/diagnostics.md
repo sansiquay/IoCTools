@@ -341,7 +341,9 @@ Diagnostics related to service lifetime management and compatibility.
 
 **Fix:** Change the dependency to `[Singleton]`, change this service to `[Scoped]` or `[Transient]`, inject `IServiceProvider` and call `CreateScope()` to resolve on demand, or use a factory delegate.
 
-**Related:** [IOC013](#ioc013) (Singleton depends on Transient), [IOC087](#ioc087) (Transient depends on Scoped)
+**Hosted services:** A class that implements `IHostedService` or derives from `BackgroundService` is registered with `AddHostedService<T>()`, which is a singleton registration. It is validated as a singleton, with or without a lifetime attribute, so a lifetime attribute on the hosted service does not remove this diagnostic. Inject `IServiceScopeFactory` and create a scope for each unit of work. Only a hosted service with `[RegisterAs<T>]` or `[RegisterAsAll]` is registered and validated at its declared lifetime.
+
+**Related:** [IOC013](#ioc013) (Singleton depends on Transient), [IOC087](#ioc087) (Transient depends on Scoped), [IOC072](#ioc072) (hosted service lifetime is implicit)
 
 ---
 
@@ -423,9 +425,9 @@ Diagnostics related to service lifetime management and compatibility.
 
 **Cause:** A hosted service declares a lifetime attribute, but hosted services are registered implicitly.
 
-**Fix:** Remove the lifetime attribute unless the class also exposes additional service interfaces.
+**Fix:** Remove the lifetime attribute unless the class also exposes additional service interfaces. The attribute does not change the registration: the hosted service stays a singleton, and its dependencies are validated against that lifetime ([IOC012](#ioc012), [IOC013](#ioc013)).
 
-**Related:** [IOC014](#ioc014) (background service lifetime validation)
+**Related:** [IOC014](#ioc014) (background service lifetime validation), [IOC012](#ioc012) (Singleton depends on Scoped)
 
 ---
 

@@ -6,10 +6,12 @@ internal static class TypeSkipEvaluator
         Compilation compilation,
         GeneratorStyleOptions options)
     {
-        // Fast-path: Mediator handler interfaces by simple name (handles generics and avoids metadata lookup issues)
+        // Fast-path: Mediator/MediatR handler interfaces by name (handles generics and avoids metadata lookup
+        // issues). The namespace check keeps an application interface with the same simple name registered.
         if (classSymbol.AllInterfaces.Any(i =>
-                i.Name is "IRequestHandler" or "INotificationHandler" or "IStreamRequestHandler" or
-                "IPipelineBehavior"))
+                (i.Name is "IRequestHandler" or "INotificationHandler" or "IStreamRequestHandler" or
+                    "IPipelineBehavior") &&
+                (i.ContainingNamespace?.ToDisplayString() is "Mediator" or "MediatR")))
             return true;
 
         // Project-level exceptions always allow registration
@@ -133,12 +135,13 @@ internal static class TypeSkipEvaluator
             var nameWithArity = symbol.ConstructedFrom.Name + "`" + symbol.TypeArguments.Length;
             if (metadataName.Equals(nameWithArity, StringComparison.Ordinal)) return true;
 
-            // Allow matching when only simple name with arity provided (e.g., IRequestHandler`2)
-            if (metadataName.Contains('`'))
-            {
-                var simple = metadataName.Split('.').Last();
-                if (nameWithArity.Equals(simple, StringComparison.Ordinal)) return true;
-            }
+            // A namespace-qualified metadata name (e.g., Mediator.IRequestHandler`2) matches only a type of
+            // that namespace; a type with the same simple name and arity in another namespace is not it.
+            var containingNamespace = symbol.ContainingNamespace;
+            if (containingNamespace != null && !containingNamespace.IsGlobalNamespace &&
+                metadataName.Equals(containingNamespace.ToDisplayString() + "." + nameWithArity,
+                    StringComparison.Ordinal))
+                return true;
         }
 
         return false;

@@ -10,6 +10,25 @@ internal static class LifetimeUtilities
     }
 
     /// <summary>
+    /// Returns the lifetime at which the class itself is registered, for the validation of its own
+    /// dependencies. A hosted service is registered through <c>services.AddHostedService&lt;T&gt;()</c>,
+    /// which is a singleton registration whatever lifetime attribute the class carries. Only a hosted
+    /// service with [RegisterAs&lt;T&gt;] or [RegisterAsAll] is registered at its declared lifetime.
+    /// </summary>
+    internal static string? GetRegisteredLifetimeFromSymbol(INamedTypeSymbol classSymbol,
+        string implicitLifetime)
+    {
+        if (!classSymbol.IsAbstract &&
+            TypeAnalyzer.IsAssignableFromIHostedService(classSymbol) &&
+            !classSymbol.GetAttributes().Any(attr =>
+                AttributeTypeChecker.IsAttribute(attr, AttributeTypeChecker.RegisterAsAllAttribute) ||
+                AttributeTypeChecker.IsRegisterAsAttribute(attr)))
+            return "Singleton";
+
+        return GetServiceLifetimeFromSymbol(classSymbol, implicitLifetime);
+    }
+
+    /// <summary>
     /// Returns the resolved service lifetime for a symbol along with a flag indicating whether
     /// the lifetime came from an explicit attribute ([Singleton]/[Scoped]/[Transient]) or from
     /// the implicit fallback (no lifetime attribute).

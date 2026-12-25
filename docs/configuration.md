@@ -53,7 +53,7 @@ Control which service types are registered:
 </PropertyGroup>
 ```
 
-**Default:** Skips ASP.NET `ControllerBase` only.
+**Default:** Skips ASP.NET `ControllerBase`, and classes that implement `IRequestHandler`, `INotificationHandler`, `IStreamRequestHandler` or `IPipelineBehavior` from the `Mediator` or `MediatR` namespace (those libraries register their own handlers). An interface with one of these names in another namespace is not skipped.
 
 ### Cross-Assembly Interface Patterns
 

@@ -72,6 +72,42 @@ namespace Test
         reg.Should().BeNull("Mediator/MediatR handlers are skipped for registration");
     }
 
+    [Theory]
+    [InlineData("IRequestHandler")]
+    [InlineData("INotificationHandler")]
+    [InlineData("IStreamRequestHandler")]
+    [InlineData("IPipelineBehavior")]
+    public void UserNamespace_IRequestHandler_IsRegistered(string interfaceName)
+    {
+        // An application interface that shares a simple name with a mediator interface is not a
+        // mediator handler. The default skip list names the Mediator and MediatR types only.
+        var code = $@"
+using IoCTools.Abstractions.Annotations;
+
+namespace App.Messaging {{ public interface {interfaceName}<TReq, TRes> {{ }} }}
+
+namespace Test
+{{
+    public class CreateUser {{ }}
+    public class CreateResult {{ }}
+
+    [Scoped]
+    public partial class CreateUserHandler : App.Messaging.{interfaceName}<CreateUser, CreateResult> {{ }}
+
+    [Scoped]
+    [DependsOn<App.Messaging.{interfaceName}<CreateUser, CreateResult>>]
+    public partial class Consumer {{ }}
+}}
+";
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(code);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC001").Should().BeEmpty();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("global::Test.CreateUserHandler");
+        registration.Should().Contain($"global::App.Messaging.{interfaceName}<global::Test.CreateUser, global::Test.CreateResult>");
+    }
+
     [Fact]
     public void Can_Add_Custom_SkipAssignableType_Via_Options()
     {

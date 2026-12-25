@@ -368,9 +368,14 @@ internal static class DiagnosticsRunner
                         .Any(attr => AttributeTypeChecker.IsRegisterAsAttribute(attr));
                     var isHostedService = TypeAnalyzer.IsAssignableFromIHostedService(currentType);
                     var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(currentType);
+                    // [Inject] fields count as service intent only without [InjectConfiguration] fields,
+                    // as in ServiceIntentEvaluator: the registration side emits nothing for the mixed case.
+                    var hasInjectIntent = hasInjectFields &&
+                                          !ServiceDiscovery.HasInjectConfigurationFieldsAcrossPartialClasses(
+                                              currentType);
                     var hasExplicitServiceIntent = hasConditionalServiceAttribute || hasRegisterAsAllAttribute ||
                                                    hasRegisterAsAttribute || hasLifetimeAttribute || isHostedService ||
-                                                   hasInjectFields || hasDependsOnAttribute;
+                                                   hasInjectIntent || hasDependsOnAttribute;
                     if (hasExplicitServiceIntent)
                     {
                         allRegisteredServices.Add(typeName);

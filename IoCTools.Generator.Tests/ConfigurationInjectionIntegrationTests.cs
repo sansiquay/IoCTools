@@ -243,6 +243,155 @@ public partial class ConfigOnlyService
     }
 
     [Fact]
+    public void ConfigOnly_NoLifetime_RegisteredOrDiagnosed()
+    {
+        // Arrange - a class with only [InjectConfiguration] fields and no lifetime attribute,
+        // and a consumer that depends on it
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public partial class ConfigOnlyService
+{
+    [InjectConfiguration(""Database:ConnectionString"")] private readonly string _connectionString;
+}
+
+[Scoped]
+[DependsOn<ConfigOnlyService>]
+public partial class Consumer { }";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert - the consumer must not fail at resolution with a clean build: the dependency is
+        // registered, or a diagnostic reports that it is not
+        result.HasErrors.Should().BeFalse();
+        result.GetRequiredConstructorSource("ConfigOnlyService").Content.Should()
+            .Contain("configuration.GetValue<string>(\"Database:ConnectionString\")");
+
+        var isRegistered = result.GetRequiredServiceRegistrationSource().Content
+            .Contains("global::Test.ConfigOnlyService");
+        var isDiagnosed = result.GetDiagnosticsByCode("IOC001").Any() ||
+                          result.GetDiagnosticsByCode("IOC002").Any();
+
+        (isRegistered || isDiagnosed).Should()
+            .BeTrue("a dependency that is not registered must be reported to its consumer");
+
+        // The class gets no registration, so the consumer reports IOC002
+        isRegistered.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC002").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("Consumer").And.Contain("ConfigOnlyService");
+    }
+
+    [Fact]
+    public void ConfigOnly_NoLifetime_BehindInterface_RegisteredOrDiagnosed()
+    {
+        // Arrange - the same shape, consumed through an interface
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IDatabaseSettings { }
+
+public partial class DatabaseSettings : IDatabaseSettings
+{
+    [InjectConfiguration(""Database:ConnectionString"")] private readonly string _connectionString;
+}
+
+[Scoped]
+[DependsOn<IDatabaseSettings>]
+public partial class Consumer { }";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+
+        var isRegistered = result.GetRequiredServiceRegistrationSource().Content
+            .Contains("global::Test.DatabaseSettings");
+        var isDiagnosed = result.GetDiagnosticsByCode("IOC001").Any() ||
+                          result.GetDiagnosticsByCode("IOC002").Any();
+
+        (isRegistered || isDiagnosed).Should()
+            .BeTrue("a dependency that is not registered must be reported to its consumer");
+
+        isRegistered.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC002").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("Consumer").And.Contain("IDatabaseSettings");
+    }
+
+    [Fact]
+    public void ConfigAndInjectFields_NoLifetime_RegistrationAndDiagnosticAgree()
+    {
+        // Arrange - [Inject] and [InjectConfiguration] fields together, no lifetime attribute
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IClock { }
+
+[Singleton]
+public partial class Clock : IClock { }
+
+public partial class ReportService
+{
+    [Inject] private readonly IClock _clock;
+    [InjectConfiguration(""Reports:Folder"")] private readonly string _folder;
+}
+
+[Scoped]
+[DependsOn<ReportService>]
+public partial class Consumer { }";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert - exactly one of the two holds: the class is registered, or the consumer is told
+        result.HasErrors.Should().BeFalse();
+        var isRegistered = result.GetRequiredServiceRegistrationSource().Content
+            .Contains("global::Test.ReportService");
+        var isDiagnosed = result.GetDiagnosticsByCode("IOC001").Any() ||
+                          result.GetDiagnosticsByCode("IOC002").Any();
+
+        (isRegistered ^ isDiagnosed).Should()
+            .BeTrue(
+                $"the diagnostics must use the same rule as the registration (registered: {isRegistered}, diagnosed: {isDiagnosed})");
+    }
+
+    [Fact]
+    public void ConfigOnly_WithLifetime_IsRegisteredAndConsumerHasNoDiagnostic()
+    {
+        // Arrange - regression guard: a lifetime attribute registers the class
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+[Scoped]
+public partial class ConfigOnlyService
+{
+    [InjectConfiguration(""Database:ConnectionString"")] private readonly string _connectionString;
+}
+
+[Scoped]
+[DependsOn<ConfigOnlyService>]
+public partial class Consumer { }";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        result.GetRequiredServiceRegistrationSource().Content.Should().Contain("global::Test.ConfigOnlyService");
+        result.GetDiagnosticsByCode("IOC001").Should().BeEmpty();
+        result.GetDiagnosticsByCode("IOC002").Should().BeEmpty();
+    }
+
+    [Fact]
     public void ConfigurationIntegration_ConditionalService_ConfigBasedConditionalWithConfigInjection()
     {
         // Arrange

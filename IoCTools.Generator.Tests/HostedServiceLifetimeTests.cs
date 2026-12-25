@@ -222,5 +222,216 @@ public partial class PlainBackgroundService : BackgroundService
         var registration = result.GetRequiredServiceRegistrationSource();
         registration.Content.Should().Contain("services.AddHostedService<global::Test.PlainBackgroundService>");
     }
+
+    /// <summary>
+    ///     <c>AddHostedService&lt;T&gt;()</c> registers a singleton. A hosted service with no lifetime
+    ///     attribute must therefore be validated as a singleton: a scoped dependency is a captive
+    ///     dependency and must report IOC012.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_NoLifetime_ScopedDependency_ReportsIOC012()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IRepo { }
+
+[Scoped]
+public partial class Repo : IRepo { }
+
+[DependsOn<IRepo>]
+public partial class Worker : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetRequiredServiceRegistrationSource().Content.Should()
+            .Contain("services.AddHostedService<global::Test.Worker>");
+        result.GetDiagnosticsByCode("IOC012").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("Worker");
+    }
+
+    /// <summary>
+    ///     A lifetime attribute on a hosted service with no companion-interface registration does not
+    ///     change the emitted <c>AddHostedService&lt;T&gt;()</c> call. The lifetime validation must
+    ///     follow the registration, not the attribute.
+    /// </summary>
+    [Theory]
+    [InlineData("Scoped")]
+    [InlineData("Transient")]
+    [InlineData("Singleton")]
+    public void BackgroundService_AnyLifetimeAttribute_ScopedDependency_ReportsIOC012(string lifetimeAttribute)
+    {
+        var source = $@"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IRepo {{ }}
+
+[Scoped]
+public partial class Repo : IRepo {{ }}
+
+[{lifetimeAttribute}]
+[DependsOn<IRepo>]
+public partial class Worker : BackgroundService
+{{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}}
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.GetRequiredServiceRegistrationSource().Content.Should()
+            .Contain("services.AddHostedService<global::Test.Worker>");
+        result.GetDiagnosticsByCode("IOC012").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("Worker");
+    }
+
+    /// <summary>
+    ///     Regression guard: a hosted service that depends on a singleton has no lifetime violation.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_NoLifetime_SingletonDependency_ReportsNoLifetimeDiagnostic()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IClock { }
+
+[Singleton]
+public partial class Clock : IClock { }
+
+[DependsOn<IClock>]
+public partial class Worker : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
+        result.GetDiagnosticsByCode("IOC013").Should().BeEmpty();
+    }
+
+    /// <summary>
+    ///     A scoped dependency declared on an abstract hosted base class is reported on the concrete
+    ///     worker, which is the class that gets the singleton registration. The base class itself
+    ///     gets no registration and no lifetime diagnostic.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_ScopedDependencyOnAbstractBase_ReportsIOC012OnConcreteWorkerOnly()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IRepo { }
+
+[Scoped]
+public partial class Repo : IRepo { }
+
+[DependsOn<IRepo>]
+public abstract partial class WorkerBase : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}
+
+public partial class Worker : WorkerBase { }
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC012").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("'Worker'");
+    }
+
+    /// <summary>
+    ///     Regression guard: a worker with a custom abstract base class and no dependencies has no
+    ///     lifetime diagnostic.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_AbstractBaseNoDependencies_ReportsNoLifetimeDiagnostic()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public abstract partial class WorkerBase : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}
+
+public partial class Worker : WorkerBase { }
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
+        result.GetDiagnosticsByCode("IOC015").Should().BeEmpty();
+    }
+
+    /// <summary>
+    ///     Regression guard: with <c>[RegisterAs&lt;T&gt;]</c> the concrete class is registered at the
+    ///     declared lifetime, so a scoped hosted service with a scoped dependency stays valid.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_ScopedWithRegisterAs_ScopedDependency_ReportsNoIOC012()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IRepo { }
+public interface IWorkerStatus { }
+
+[Scoped]
+public partial class Repo : IRepo { }
+
+[Scoped]
+[RegisterAs<IWorkerStatus>]
+[DependsOn<IRepo>]
+public partial class Worker : BackgroundService, IWorkerStatus
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
+    }
 }
 

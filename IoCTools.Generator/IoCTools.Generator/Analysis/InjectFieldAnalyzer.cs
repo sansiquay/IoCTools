@@ -34,6 +34,9 @@ internal static class InjectFieldAnalyzer
         {
             if (declaringSyntaxRef.GetSyntax() is not TypeDeclarationSyntax typeDeclaration) continue;
 
+            // A partial class can span more than one file; each file needs the model of its own tree.
+            var declarationModel = SemanticModelResolver.GetModelFor(declaringSyntaxRef, semanticModel);
+
             foreach (var fieldDeclaration in typeDeclaration.DescendantNodes().OfType<FieldDeclarationSyntax>())
             {
                 var modifiers = fieldDeclaration.Modifiers;
@@ -61,7 +64,7 @@ internal static class InjectFieldAnalyzer
                     var fieldName = variable.Identifier.Text;
                     if (fields.Any(f => f.FieldName == fieldName)) continue;
 
-                    var fieldSymbol = semanticModel.GetDeclaredSymbol(variable) as IFieldSymbol;
+                    var fieldSymbol = declarationModel.GetDeclaredSymbol(variable) as IFieldSymbol;
                     if (fieldSymbol?.Type != null)
                     {
                         var substituted = TypeSubstitution.SubstituteTypeParameters(fieldSymbol.Type, typeSymbol);
@@ -69,7 +72,7 @@ internal static class InjectFieldAnalyzer
                     }
                     else
                     {
-                        var fieldType = semanticModel.GetTypeInfo(fieldDeclaration.Declaration.Type).Type;
+                        var fieldType = declarationModel.GetTypeInfo(fieldDeclaration.Declaration.Type).Type;
                         if (fieldType != null)
                         {
                             var substituted = TypeSubstitution.SubstituteTypeParameters(fieldType, typeSymbol);

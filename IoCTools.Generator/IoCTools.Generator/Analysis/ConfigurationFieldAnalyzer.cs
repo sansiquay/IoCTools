@@ -19,6 +19,9 @@ internal static class ConfigurationFieldAnalyzer
                 if (declaringSyntaxRef.GetSyntax() is not TypeDeclarationSyntax typeDeclaration)
                     continue;
 
+                // A partial class can span more than one file; each file needs the model of its own tree.
+                var declarationModel = SemanticModelResolver.GetModelFor(declaringSyntaxRef, semanticModel);
+
                 foreach (var fieldDeclaration in typeDeclaration.DescendantNodes().OfType<FieldDeclarationSyntax>())
                 {
                     // Skip static and const fields
@@ -49,12 +52,12 @@ internal static class ConfigurationFieldAnalyzer
                         var fieldName = variable.Identifier.Text;
 
                         // Prefer symbol to preserve nullability
-                        var fieldSymbol = semanticModel.GetDeclaredSymbol(variable) as IFieldSymbol;
+                        var fieldSymbol = declarationModel.GetDeclaredSymbol(variable) as IFieldSymbol;
                         if (fieldSymbol?.Type == null) continue;
 
                         var substitutedType = TypeSubstitution.SubstituteTypeParameters(fieldSymbol.Type, typeSymbol);
                         var (configKey, defaultValue, required, supportsReloading) =
-                            ParseInjectConfigurationAttribute(injectConfigAttribute, semanticModel);
+                            ParseInjectConfigurationAttribute(injectConfigAttribute, declarationModel);
 
                         configFields.Add(new ConfigurationInjectionInfo(
                             fieldName,

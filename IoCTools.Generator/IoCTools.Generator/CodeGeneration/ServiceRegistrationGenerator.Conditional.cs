@@ -111,25 +111,33 @@ internal static partial class ServiceRegistrationGenerator
         var uniqueClasses = services.Select(s => s.ClassSymbol.ToDisplayString()).Distinct().Count();
         if (uniqueClasses <= 1) return false;
 
-        var environmentServices = services.Where(s => !string.IsNullOrEmpty(s.Condition.Environment)).ToList();
-        if (environmentServices.Count > 1)
+        // An if / else-if chain registers the first match only. That is correct only when no two
+        // conditions of the group can hold together; else each service needs its own if statement.
+        for (var i = 0; i < services.Count; i++)
+            for (var j = i + 1; j < services.Count; j++)
+                if (!CanNeverHoldTogether(services[i].Condition, services[j].Condition))
+                    return false;
+
+        return true;
+    }
+
+    private static bool CanNeverHoldTogether(ConditionalServiceCondition first,
+        ConditionalServiceCondition second)
+    {
+        // Two environment lists with no common name
+        if (!string.IsNullOrEmpty(first.Environment) && !string.IsNullOrEmpty(second.Environment))
         {
-            var envs = environmentServices.Select(s => s.Condition.Environment).Distinct().ToList();
-            if (envs.Count > 1) return true;
+            var firstEnvironments = first.Environment!.Split(',').Select(env => env.Trim()).ToList();
+            var hasCommonEnvironment = second.Environment!.Split(',').Select(env => env.Trim())
+                .Any(env => firstEnvironments.Contains(env, StringComparer.OrdinalIgnoreCase));
+            if (!hasCommonEnvironment) return true;
         }
 
-        var configServices = services.Where(s => !string.IsNullOrEmpty(s.Condition.ConfigValue)).ToList();
-        if (configServices.Count > 1)
-        {
-            var groups = configServices.GroupBy(s => s.Condition.ConfigValue);
-            foreach (var g in groups)
-            {
-                var equalsValues = g.Where(s => !string.IsNullOrEmpty(s.Condition.EqualsValue))
-                    .Select(s => s.Condition.EqualsValue).Distinct().ToList();
-                if (equalsValues.Count > 1) return true;
-            }
-        }
-
-        return false;
+        // Two different required values of one configuration key
+        return !string.IsNullOrEmpty(first.ConfigValue) &&
+               string.Equals(first.ConfigValue, second.ConfigValue, StringComparison.Ordinal) &&
+               !string.IsNullOrEmpty(first.EqualsValue) && !string.IsNullOrEmpty(second.EqualsValue) &&
+               string.IsNullOrEmpty(first.NotEquals) && string.IsNullOrEmpty(second.NotEquals) &&
+               !string.Equals(first.EqualsValue, second.EqualsValue, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -170,7 +170,11 @@ internal static class DependencyLifetimeResolver
             if (AttributeTypeChecker.IsDependsOnAttribute(attr)) return true;
         }
 
-        // Inject / DependsOn fields are evidence of being a service (matches HasServiceInferenceIndicators).
+        // [Inject] fields are evidence of being a service. [InjectConfiguration] fields are not: a class
+        // with configuration fields and no explicit intent gets a constructor and no registration
+        // (same rule as ServiceIntentEvaluator, which decides the registration).
+        var hasInjectFields = false;
+        var hasInjectConfigurationFields = false;
         foreach (var member in impl.GetMembers())
         {
             if (member is IFieldSymbol field)
@@ -178,14 +182,16 @@ internal static class DependencyLifetimeResolver
                 foreach (var attr in field.GetAttributes())
                 {
                     var name = attr.AttributeClass?.Name;
-                    if (name == "InjectAttribute" || name == "InjectConfigurationAttribute")
-                        return true;
+                    if (name == "InjectAttribute") hasInjectFields = true;
+                    if (name == "InjectConfigurationAttribute") hasInjectConfigurationFields = true;
                 }
             }
         }
 
+        if (hasInjectFields && !hasInjectConfigurationFields) return true;
+
         // Partial class implementing an interface: ServiceDiscovery treats this as a registered service.
-        if (impl.Interfaces.Any())
+        if (!hasInjectConfigurationFields && impl.Interfaces.Any())
         {
             foreach (var syntaxRef in impl.DeclaringSyntaxReferences)
             {

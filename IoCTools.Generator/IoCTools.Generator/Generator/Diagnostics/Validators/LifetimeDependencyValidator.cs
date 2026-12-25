@@ -104,7 +104,7 @@ internal static class LifetimeDependencyValidator
         INamedTypeSymbol classSymbol,
         string implicitLifetime)
     {
-        var serviceLifetime = LifetimeUtilities.GetServiceLifetimeFromSymbol(classSymbol, implicitLifetime);
+        var serviceLifetime = LifetimeUtilities.GetRegisteredLifetimeFromSymbol(classSymbol, implicitLifetime);
         if (serviceLifetime == null) return;
 
         foreach (var dependency in hierarchyDependencies.AllDependenciesWithExternalFlag)
