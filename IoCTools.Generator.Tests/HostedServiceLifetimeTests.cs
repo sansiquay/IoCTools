@@ -438,6 +438,80 @@ public partial class Worker : WorkerBase { }
     }
 
     /// <summary>
+    ///     Regression guard: <c>[SkipRegistration]</c> stops the <c>AddHostedService&lt;T&gt;()</c> call.
+    ///     The application registers the class, at a lifetime that the generator does not know, so the
+    ///     singleton rule does not apply.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_SkipRegistration_ScopedDependency_ReportsNoIOC012()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IRepo { }
+
+[Scoped]
+public partial class Repo : IRepo { }
+
+[SkipRegistration]
+[DependsOn<IRepo>]
+public partial class Worker : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetRequiredServiceRegistrationSource().Content.Should().NotContain("AddHostedService");
+        result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
+    }
+
+    /// <summary>
+    ///     Regression guard: a private nested hosted service gets no <c>AddHostedService&lt;T&gt;()</c>
+    ///     call, because the generated registration code cannot access it. The singleton rule does not
+    ///     apply to a class that the generator does not register.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_PrivateNested_ScopedDependency_ReportsNoIOC012()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IRepo { }
+
+[Scoped]
+public partial class Repo : IRepo { }
+
+public partial class Host
+{
+    [DependsOn<IRepo>]
+    private partial class Worker : BackgroundService
+    {
+        protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+    }
+}
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetRequiredServiceRegistrationSource().Content.Should().NotContain("AddHostedService");
+        result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
+    }
+
+    /// <summary>
     ///     Regression guard: with <c>[RegisterAs&lt;T&gt;]</c> the concrete class is registered at the
     ///     declared lifetime, so a scoped hosted service with a scoped dependency stays valid.
     /// </summary>

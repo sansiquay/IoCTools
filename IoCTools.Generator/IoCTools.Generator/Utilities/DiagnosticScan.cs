@@ -81,7 +81,9 @@ internal static class DiagnosticScan
                 isHostedService,
                 isPartialWithInterfaces);
 
-            if (hasExplicitServiceIntent)
+            if (hasExplicitServiceIntent ||
+                ServiceIntentEvaluator.HasManualRegistrationIntent(classSymbol, hasInjectFields,
+                    hasInjectConfigurationFields))
             {
                 if (globalProcessedClasses.Add(classKey)) servicesWithAttributes.Add(classSymbol);
                 else continue;

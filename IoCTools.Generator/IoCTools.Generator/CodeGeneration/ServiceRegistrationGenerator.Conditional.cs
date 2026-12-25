@@ -133,11 +133,23 @@ internal static partial class ServiceRegistrationGenerator
             if (!hasCommonEnvironment) return true;
         }
 
+        if (string.IsNullOrEmpty(first.ConfigValue) ||
+            !string.Equals(first.ConfigValue, second.ConfigValue, StringComparison.Ordinal))
+            return false;
+
         // Two different required values of one configuration key
-        return !string.IsNullOrEmpty(first.ConfigValue) &&
-               string.Equals(first.ConfigValue, second.ConfigValue, StringComparison.Ordinal) &&
-               !string.IsNullOrEmpty(first.EqualsValue) && !string.IsNullOrEmpty(second.EqualsValue) &&
-               string.IsNullOrEmpty(first.NotEquals) && string.IsNullOrEmpty(second.NotEquals) &&
-               !string.Equals(first.EqualsValue, second.EqualsValue, StringComparison.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(first.EqualsValue) && !string.IsNullOrEmpty(second.EqualsValue) &&
+            string.IsNullOrEmpty(first.NotEquals) && string.IsNullOrEmpty(second.NotEquals))
+            return !string.Equals(first.EqualsValue, second.EqualsValue, StringComparison.OrdinalIgnoreCase);
+
+        // A required value of one configuration key and a fallback that excludes that value
+        return RequiresValueThatOtherExcludes(first, second) || RequiresValueThatOtherExcludes(second, first);
     }
+
+    private static bool RequiresValueThatOtherExcludes(ConditionalServiceCondition required,
+        ConditionalServiceCondition fallback) =>
+        !string.IsNullOrEmpty(required.EqualsValue) && string.IsNullOrEmpty(required.NotEquals) &&
+        string.IsNullOrEmpty(fallback.EqualsValue) && !string.IsNullOrEmpty(fallback.NotEquals) &&
+        fallback.NotEquals!.Split(',').Select(value => value.Trim())
+            .Contains(required.EqualsValue!, StringComparer.OrdinalIgnoreCase);
 }

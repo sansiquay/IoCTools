@@ -5,6 +5,8 @@ using System.Collections.Immutable;
 
 using Diagnostics.Validators;
 
+using Intent;
+
 using IoCTools.Generator.Diagnostics;
 using IoCTools.Generator.Utilities;
 
@@ -370,9 +372,11 @@ internal static class DiagnosticsRunner
                     var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(currentType);
                     // [Inject] fields count as service intent only without [InjectConfiguration] fields,
                     // as in ServiceIntentEvaluator: the registration side emits nothing for the mixed case.
-                    var hasInjectIntent = hasInjectFields &&
-                                          !ServiceDiscovery.HasInjectConfigurationFieldsAcrossPartialClasses(
-                                              currentType);
+                    var hasInjectConfigurationFields =
+                        ServiceDiscovery.HasInjectConfigurationFieldsAcrossPartialClasses(currentType);
+                    var hasInjectIntent = (hasInjectFields && !hasInjectConfigurationFields) ||
+                                          ServiceIntentEvaluator.HasManualRegistrationIntent(currentType,
+                                              hasInjectFields, hasInjectConfigurationFields);
                     var hasExplicitServiceIntent = hasConditionalServiceAttribute || hasRegisterAsAllAttribute ||
                                                    hasRegisterAsAttribute || hasLifetimeAttribute || isHostedService ||
                                                    hasInjectIntent || hasDependsOnAttribute;

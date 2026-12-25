@@ -15,7 +15,9 @@ internal static class LifetimeUtilities
     /// which is a singleton registration whatever lifetime attribute the class carries. Only a hosted
     /// service with [RegisterAs&lt;T&gt;] or [RegisterAsAll] is registered at its declared lifetime.
     /// An abstract or open generic hosted service gets no registration; its dependencies are
-    /// validated on the concrete class that inherits them.
+    /// validated on the concrete class that inherits them. A hosted service with [SkipRegistration],
+    /// or one that the generated registration code cannot access, gets no registration either: the
+    /// application registers it, at a lifetime that is not known here.
     /// </summary>
     internal static string? GetRegisteredLifetimeFromSymbol(INamedTypeSymbol classSymbol,
         string implicitLifetime)
@@ -23,9 +25,11 @@ internal static class LifetimeUtilities
         if (!classSymbol.IsAbstract &&
             classSymbol.TypeParameters.Length == 0 &&
             TypeAnalyzer.IsAssignableFromIHostedService(classSymbol) &&
+            TypeAnalyzer.IsAccessibleFromGeneratedRegistrationExtension(classSymbol) &&
             !classSymbol.GetAttributes().Any(attr =>
                 AttributeTypeChecker.IsAttribute(attr, AttributeTypeChecker.RegisterAsAllAttribute) ||
-                AttributeTypeChecker.IsRegisterAsAttribute(attr)))
+                AttributeTypeChecker.IsRegisterAsAttribute(attr) ||
+                AttributeTypeChecker.IsNonGenericSkipRegistrationAttribute(attr)))
             return "Singleton";
 
         return GetServiceLifetimeFromSymbol(classSymbol, implicitLifetime);

@@ -391,6 +391,41 @@ public partial class Consumer { }";
         result.GetDiagnosticsByCode("IOC002").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("public partial class ConfigOnlyService", "ConfigOnlyService")]
+    [InlineData("public partial class ConfigOnlyService : IConfigOnlyService", "IConfigOnlyService")]
+    public void ConfigOnly_SkipRegistration_ConsumerHasNoDiagnostic(string classHeader,
+        string dependencyType)
+    {
+        // Arrange - regression guard: [SkipRegistration] says that the application registers the
+        // class, so its consumer gets no missing-registration diagnostic
+        var source = $@"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IConfigOnlyService {{ }}
+
+[SkipRegistration]
+{classHeader}
+{{
+    [InjectConfiguration(""Database:ConnectionString"")] private readonly string _connectionString;
+}}
+
+[Scoped]
+[DependsOn<{dependencyType}>]
+public partial class Consumer {{ }}";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        result.GetRequiredServiceRegistrationSource().Content.Should().NotContain("ConfigOnlyService>");
+        result.GetDiagnosticsByCode("IOC001").Should().BeEmpty();
+        result.GetDiagnosticsByCode("IOC002").Should().BeEmpty();
+    }
+
     [Fact]
     public void ConfigurationIntegration_ConditionalService_ConfigBasedConditionalWithConfigInjection()
     {

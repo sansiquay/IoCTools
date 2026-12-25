@@ -130,6 +130,37 @@ namespace IoCTools.Generator.Configuration { public static class GeneratorOption
         if (reg != null) reg.Content.Should().NotContain("Concrete");
     }
 
+    [Theory]
+    [InlineData("Handlers.IHandler`1", false)]
+    [InlineData("App.Handlers.IHandler`1", false)]
+    [InlineData("IHandler`1", false)]
+    [InlineData("Other.IHandler`1", true)]
+    public void Custom_GenericEntryWithArity_MatchesByNamespaceSuffix(string entry,
+        bool expectRegistered)
+    {
+        // A generic entry follows the rule of a non-generic entry: its namespace qualifier must be the
+        // end of the namespace of the type. A qualifier of another namespace does not match.
+        var code = @"
+using IoCTools.Abstractions.Annotations;
+namespace App.Handlers { public interface IHandler<T> { } }
+namespace Test
+{
+    public class Message { }
+    [Scoped]
+    public partial class MessageHandler : App.Handlers.IHandler<Message> { }
+}
+";
+        code += $@"
+namespace IoCTools.Generator.Configuration {{ public static class GeneratorOptions {{ public const string SkipAssignableTypesAdd = ""{entry}""; }} }}
+";
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(code);
+
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetServiceRegistrationSource()?.Content ?? string.Empty;
+        if (expectRegistered) registration.Should().Contain("MessageHandler");
+        else registration.Should().NotContain("MessageHandler");
+    }
+
     [Fact]
     public void Can_Remove_Default_Skip_For_ControllerBase()
     {

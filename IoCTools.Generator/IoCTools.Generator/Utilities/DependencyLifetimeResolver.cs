@@ -2,6 +2,8 @@ namespace IoCTools.Generator.Utilities;
 
 using System;
 
+using IoCTools.Generator.Generator.Intent;
+
 /// <summary>
 /// One implementation candidate the analyzer found for a dependency interface.
 /// The diagnostic enumerates these so the message reports every impl whose lifetime
@@ -189,6 +191,8 @@ internal static class DependencyLifetimeResolver
         }
 
         if (hasInjectFields && !hasInjectConfigurationFields) return true;
+        if (ServiceIntentEvaluator.HasManualRegistrationIntent(impl, hasInjectFields, hasInjectConfigurationFields))
+            return true;
 
         // Partial class implementing an interface: ServiceDiscovery treats this as a registered service.
         if (!hasInjectConfigurationFields && impl.Interfaces.Any())

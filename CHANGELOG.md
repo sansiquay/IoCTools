@@ -13,25 +13,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lifetime. A `BackgroundService` with a scoped dependency got no diagnostic and captured the
   dependency. **Behavior change:** such a class now reports IOC012 (Error by default; set
   `IoCToolsLifetimeValidationSeverity` to change it). A hosted service with `[RegisterAs<T>]` or
-  `[RegisterAsAll]` is still validated at its declared lifetime.
+  `[RegisterAsAll]` is still validated at its declared lifetime. A hosted service that gets no
+  `AddHostedService<T>()` call (`[SkipRegistration]`, or a class that the generated code cannot
+  access) is validated as before.
 - **An application interface named like a mediator interface is registered again.** A class that
   implements an interface with the simple name `IRequestHandler`, `INotificationHandler`,
   `IStreamRequestHandler` or `IPipelineBehavior` was skipped in any namespace. The skip now applies
-  to the `Mediator` and `MediatR` namespaces only, and a namespace-qualified entry of
-  `IoCToolsSkipAssignableTypes` no longer matches a type of another namespace by simple name.
+  to the `Mediator` and `MediatR` namespaces only. A namespace-qualified generic entry of
+  `IoCToolsSkipAssignableTypes` (for example ``Mediator.IRequestHandler`2``) no longer matches a
+  type of another namespace by simple name; its qualifier must be the end of the namespace of the
+  type, as for a non-generic entry.
 - **`[Inject]` and `[InjectConfiguration]` fields in a second file of a partial class are found.**
   Field discovery used the semantic model of one file for all declarations. Fields in another file
   were dropped from the constructor (`[InjectConfiguration]`) or stopped the diagnostics with
   IOC997 (`[Inject]`). The same applies to a base class declared in another file.
 - **A class with `[InjectConfiguration]` fields and no service intent no longer counts as
   registered.** Such a class gets a constructor and no registration, but the diagnostics treated it
-  as registered, so a consumer failed at resolution with a clean build. The consumer now reports
-  IOC002. Add a lifetime attribute to the class to register it.
+  as registered, so a consumer failed at resolution with a clean build. **Behavior change:** the
+  consumer now reports IOC002 (Error by default; set `IoCToolsManualSeverity` to change it), also
+  when the application registers the class by hand. Add a lifetime attribute to the class to
+  register it, or `[SkipRegistration]` to say that the application registers it.
 - **`[ConditionalService]` classes on one interface no longer depend on declaration order.**
   Services for one interface went into one `if` / `else if` chain when any two of them had
   different environments or configuration values, so a service chosen by a configuration value
   could become the `else` branch of an environment check. A chain is now emitted only when no two
-  conditions of the group can hold together; else each service gets its own `if`.
+  conditions of the group can hold together (environment lists with no common name, different
+  `Equals` values of one key, an `Equals` value and a `NotEquals` list that contains it); else each
+  service gets its own `if`.
 - **`config-audit --json` now surfaces settings read/parse errors in the JSON payload and stderr.**
   The `settingsReadError` field is always present in the `config-audit --json` output: `null` on
   success, or a string describing the failure when the settings file cannot be read or parsed.

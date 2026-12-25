@@ -262,6 +262,40 @@ public partial class SecondService : ITestService { }
         registration.Should().NotContain("else if");
     }
 
+    [Fact]
+    public void ConditionalService_RequiredValuesWithNotEqualsFallback_ShareOneChain()
+    {
+        // Arrange - regression guard: the fallback excludes the two required values, so no two
+        // conditions can hold together and the three services stay in one if / else-if chain
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface ICache { }
+
+[ConditionalService(ConfigValue = ""Cache:Provider"", Equals = ""Redis"")]
+public partial class RedisCache : ICache { }
+
+[ConditionalService(ConfigValue = ""Cache:Provider"", Equals = ""Memory"")]
+public partial class MemoryCache : ICache { }
+
+[ConditionalService(ConfigValue = ""Cache:Provider"", NotEquals = ""Redis,Memory"")]
+public partial class NoCache : ICache { }
+";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.ICache, Test.RedisCache>()");
+        registration.Should().Contain("AddScoped<Test.ICache, Test.MemoryCache>()");
+        registration.Should().Contain("AddScoped<Test.ICache, Test.NoCache>()");
+        Regex.Matches(registration, @"else if \(").Count.Should().Be(2);
+    }
+
     #endregion
 
     #region Using Statements and Imports Tests
