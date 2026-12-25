@@ -371,6 +371,44 @@ public partial class Worker : WorkerBase { }
     }
 
     /// <summary>
+    ///     An open generic hosted service gets no registration (IOC073). A scoped dependency that it
+    ///     declares is reported once, on the closed subclass that is registered.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_ScopedDependencyOnOpenGenericBase_ReportsIOC012OnClosedSubclassOnly()
+    {
+        const string source = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Test;
+
+public interface IRepo { }
+
+[Scoped]
+public partial class Repo : IRepo { }
+
+[DependsOn<IRepo>]
+public partial class RelayBase<TContext> : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}
+
+public sealed class StringContext { }
+
+public partial class StringRelay : RelayBase<StringContext> { }
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC012").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("'StringRelay'");
+    }
+
+    /// <summary>
     ///     Regression guard: a worker with a custom abstract base class and no dependencies has no
     ///     lifetime diagnostic.
     /// </summary>
