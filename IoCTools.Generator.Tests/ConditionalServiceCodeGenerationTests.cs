@@ -296,6 +296,41 @@ public partial class NoCache : ICache { }
         Regex.Matches(registration, @"else if \(").Count.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConditionalService_OneRequiredValueWithNotEqualsFallback_EachServiceGetsOwnIf(bool fallbackFirst)
+    {
+        // Arrange - regression guard: the emitted NotEquals check is case-sensitive and the Equals
+        // check is not (a JSON boolean reads as ""True""), so the two conditions can hold together.
+        // A chain would then drop the service that is declared second.
+        const string fallback = @"
+[ConditionalService(ConfigValue = ""Features:NewPayment"", NotEquals = ""true"")]
+public partial class LegacyPayment : IPayment { }
+";
+        const string required = @"
+[ConditionalService(ConfigValue = ""Features:NewPayment"", Equals = ""true"")]
+public partial class NewPayment : IPayment { }
+";
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IPayment { }
+" + (fallbackFirst ? fallback + required : required + fallback);
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.LegacyPayment>()");
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.NewPayment>()");
+        registration.Should().NotContain("else if");
+    }
+
     #endregion
 
     #region Using Statements and Imports Tests

@@ -113,16 +113,26 @@ internal static partial class ServiceRegistrationGenerator
 
         // An if / else-if chain registers the first match only. That is correct only when no two
         // conditions of the group can hold together; else each service needs its own if statement.
+        var keysWithSeveralRequiredValues = new HashSet<string>(
+            services.Where(s => !string.IsNullOrEmpty(s.Condition.ConfigValue) &&
+                                !string.IsNullOrEmpty(s.Condition.EqualsValue))
+                .GroupBy(s => s.Condition.ConfigValue!, StringComparer.Ordinal)
+                .Where(g => g.Select(s => s.Condition.EqualsValue).Distinct().Count() > 1)
+                .Select(g => g.Key),
+            StringComparer.Ordinal);
+
         for (var i = 0; i < services.Count; i++)
             for (var j = i + 1; j < services.Count; j++)
-                if (!CanNeverHoldTogether(services[i].Condition, services[j].Condition))
+                if (!CanNeverHoldTogether(services[i].Condition, services[j].Condition,
+                        keysWithSeveralRequiredValues))
                     return false;
 
         return true;
     }
 
     private static bool CanNeverHoldTogether(ConditionalServiceCondition first,
-        ConditionalServiceCondition second)
+        ConditionalServiceCondition second,
+        HashSet<string> keysWithSeveralRequiredValues)
     {
         // Two environment lists with no common name
         if (!string.IsNullOrEmpty(first.Environment) && !string.IsNullOrEmpty(second.Environment))
@@ -142,14 +152,11 @@ internal static partial class ServiceRegistrationGenerator
             string.IsNullOrEmpty(first.NotEquals) && string.IsNullOrEmpty(second.NotEquals))
             return !string.Equals(first.EqualsValue, second.EqualsValue, StringComparison.OrdinalIgnoreCase);
 
-        // A required value of one configuration key and a fallback that excludes that value
-        return RequiresValueThatOtherExcludes(first, second) || RequiresValueThatOtherExcludes(second, first);
+        // A NotEquals condition of the same key is the fallback of the required values. The emitted
+        // NotEquals check is case-sensitive and the Equals check is not, so the two can hold together
+        // for a value in another letter case. The earlier output is kept here: the fallback stays in
+        // the chain of a key with two or more required values, and gets its own if statement next to
+        // one required value.
+        return keysWithSeveralRequiredValues.Contains(first.ConfigValue!);
     }
-
-    private static bool RequiresValueThatOtherExcludes(ConditionalServiceCondition required,
-        ConditionalServiceCondition fallback) =>
-        !string.IsNullOrEmpty(required.EqualsValue) && string.IsNullOrEmpty(required.NotEquals) &&
-        string.IsNullOrEmpty(fallback.EqualsValue) && !string.IsNullOrEmpty(fallback.NotEquals) &&
-        fallback.NotEquals!.Split(',').Select(value => value.Trim())
-            .Contains(required.EqualsValue!, StringComparer.OrdinalIgnoreCase);
 }

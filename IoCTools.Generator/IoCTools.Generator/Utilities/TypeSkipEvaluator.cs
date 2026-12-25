@@ -135,16 +135,14 @@ internal static class TypeSkipEvaluator
             var nameWithArity = symbol.ConstructedFrom.Name + "`" + symbol.TypeArguments.Length;
             if (metadataName.Equals(nameWithArity, StringComparison.Ordinal)) return true;
 
-            // A namespace-qualified metadata name (e.g., Mediator.IRequestHandler`2) matches a type whose
-            // namespace ends with that qualifier, as the display-name match above does. A type with the same
-            // simple name and arity in another namespace is not it.
+            // A namespace-qualified metadata name (e.g., Mediator.IRequestHandler`2) matches only a type of
+            // exactly that namespace. A type with the same simple name and arity in another namespace is not
+            // it, and neither is one in a namespace that ends with the qualifier (App.Mediator).
             var containingNamespace = symbol.ContainingNamespace;
-            if (containingNamespace != null && !containingNamespace.IsGlobalNamespace)
-            {
-                var qualifiedNameWithArity = containingNamespace.ToDisplayString() + "." + nameWithArity;
-                if (qualifiedNameWithArity.Equals(metadataName, StringComparison.Ordinal)) return true;
-                if (qualifiedNameWithArity.EndsWith("." + metadataName, StringComparison.Ordinal)) return true;
-            }
+            if (containingNamespace != null && !containingNamespace.IsGlobalNamespace &&
+                metadataName.Equals(containingNamespace.ToDisplayString() + "." + nameWithArity,
+                    StringComparison.Ordinal))
+                return true;
         }
 
         return false;

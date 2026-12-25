@@ -19,10 +19,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **An application interface named like a mediator interface is registered again.** A class that
   implements an interface with the simple name `IRequestHandler`, `INotificationHandler`,
   `IStreamRequestHandler` or `IPipelineBehavior` was skipped in any namespace. The skip now applies
-  to the `Mediator` and `MediatR` namespaces only. A namespace-qualified generic entry of
-  `IoCToolsSkipAssignableTypes` (for example ``Mediator.IRequestHandler`2``) no longer matches a
-  type of another namespace by simple name; its qualifier must be the end of the namespace of the
-  type, as for a non-generic entry.
+  to the `Mediator` and `MediatR` namespaces only. **Behavior change:** a namespace-qualified
+  generic entry of `IoCToolsSkipAssignableTypes` (for example ``Mediator.IRequestHandler`2``) no
+  longer matches a type of another namespace by simple name. Such an entry must name the full
+  namespace of the type; the name with arity alone (``IRequestHandler`2``) still matches in any
+  namespace.
 - **`[Inject]` and `[InjectConfiguration]` fields in a second file of a partial class are found.**
   Field discovery used the semantic model of one file for all declarations. Fields in another file
   were dropped from the constructor (`[InjectConfiguration]`) or stopped the diagnostics with
@@ -32,14 +33,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   as registered, so a consumer failed at resolution with a clean build. **Behavior change:** the
   consumer now reports IOC002 (Error by default; set `IoCToolsManualSeverity` to change it), also
   when the application registers the class by hand. Add a lifetime attribute to the class to
-  register it, or `[SkipRegistration]` to say that the application registers it.
-- **`[ConditionalService]` classes on one interface no longer depend on declaration order.**
-  Services for one interface went into one `if` / `else if` chain when any two of them had
-  different environments or configuration values, so a service chosen by a configuration value
-  could become the `else` branch of an environment check. A chain is now emitted only when no two
-  conditions of the group can hold together (environment lists with no common name, different
-  `Equals` values of one key, an `Equals` value and a `NotEquals` list that contains it); else each
-  service gets its own `if`.
+  register it. A class with `[SkipRegistration]` counts as registered by the application, as
+  before.
+- **`[ConditionalService]` classes on one interface are not chained when their conditions can hold
+  together.** Services for one interface went into one `if` / `else if` chain when any two of them
+  had different environments or configuration values, so a service chosen by a configuration value
+  could become the `else` branch of an environment check. A chain is now emitted only when each
+  pair of conditions is one of these: environment lists with no common name, or different `Equals`
+  values of one key. Else each service gets its own `if`. A `NotEquals` condition is handled as
+  before: it stays in the chain of a key with two or more `Equals` values.
 - **`config-audit --json` now surfaces settings read/parse errors in the JSON payload and stderr.**
   The `settingsReadError` field is always present in the `config-audit --json` output: `null` on
   success, or a string describing the failure when the settings file cannot be read or parsed.

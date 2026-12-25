@@ -130,16 +130,41 @@ namespace IoCTools.Generator.Configuration { public static class GeneratorOption
         if (reg != null) reg.Content.Should().NotContain("Concrete");
     }
 
+    [Fact]
+    public void UserNamespaceEndingInMediator_IRequestHandler_IsRegistered()
+    {
+        // An application with its own mediator types in a namespace that ends in "Mediator" does not
+        // use the Mediator package. The default entry Mediator.IRequestHandler`2 is not its interface.
+        var code = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace App.Mediator { public interface IRequestHandler<TReq, TRes> { } }
+
+namespace Test
+{
+    public class CreateUser { }
+    public class CreateResult { }
+
+    [Scoped]
+    public partial class CreateUserHandler : App.Mediator.IRequestHandler<CreateUser, CreateResult> { }
+}
+";
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(code);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetRequiredServiceRegistrationSource().Content.Should().Contain("global::Test.CreateUserHandler");
+    }
+
     [Theory]
-    [InlineData("Handlers.IHandler`1", false)]
     [InlineData("App.Handlers.IHandler`1", false)]
     [InlineData("IHandler`1", false)]
+    [InlineData("Handlers.IHandler`1", true)]
     [InlineData("Other.IHandler`1", true)]
-    public void Custom_GenericEntryWithArity_MatchesByNamespaceSuffix(string entry,
+    public void Custom_GenericEntryWithArity_MatchesFullNamespaceOrSimpleName(string entry,
         bool expectRegistered)
     {
-        // A generic entry follows the rule of a non-generic entry: its namespace qualifier must be the
-        // end of the namespace of the type. A qualifier of another namespace does not match.
+        // A generic entry is a metadata name: the full namespace with the name and arity, or the name
+        // and arity alone. A qualifier that is not the full namespace of the type does not match.
         var code = @"
 using IoCTools.Abstractions.Annotations;
 namespace App.Handlers { public interface IHandler<T> { } }

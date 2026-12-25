@@ -198,8 +198,8 @@ public static class GeneratorOptions
 
 | MSBuild Property | Affects Diagnostics | Default |
 |------------------|-------------------|---------|
-| `IoCToolsNoImplementationSeverity` | IOC001, IOC002 | Error |
-| `IoCToolsManualSeverity` | IOC081-IOC086, IOC090-IOC095 | Info |
+| `IoCToolsNoImplementationSeverity` | IOC001 | Error |
+| `IoCToolsManualSeverity` | IOC002; IOC081-IOC086, IOC090-IOC095 | Error (IOC002); Info |
 | `IoCToolsLifetimeValidationSeverity` | IOC012, IOC013, IOC015, IOC087 | Error |
 | `IoCToolsInjectDeprecationSeverity` | IOC095 (`[Inject]` deprecation, 1.6.0+) | Warning (1.6), Error (1.7) |
 
