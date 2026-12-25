@@ -111,8 +111,9 @@ internal static partial class ServiceRegistrationGenerator
         var uniqueClasses = services.Select(s => s.ClassSymbol.ToDisplayString()).Distinct().Count();
         if (uniqueClasses <= 1) return false;
 
-        // An if / else-if chain registers the first match only. That is correct only when no two
-        // conditions of the group can hold together; else each service needs its own if statement.
+        // An if / else-if chain registers the first match only, so two conditions that can hold
+        // together must not share one. The group gets a chain only when each pair of its conditions
+        // can share one; else each service gets its own if statement.
         var keysWithSeveralRequiredValues = new HashSet<string>(
             services.Where(s => !string.IsNullOrEmpty(s.Condition.ConfigValue) &&
                                 !string.IsNullOrEmpty(s.Condition.EqualsValue))
@@ -123,18 +124,18 @@ internal static partial class ServiceRegistrationGenerator
 
         for (var i = 0; i < services.Count; i++)
             for (var j = i + 1; j < services.Count; j++)
-                if (!CanNeverHoldTogether(services[i].Condition, services[j].Condition,
+                if (!CanShareChain(services[i].Condition, services[j].Condition,
                         keysWithSeveralRequiredValues))
                     return false;
 
         return true;
     }
 
-    private static bool CanNeverHoldTogether(ConditionalServiceCondition first,
+    private static bool CanShareChain(ConditionalServiceCondition first,
         ConditionalServiceCondition second,
         HashSet<string> keysWithSeveralRequiredValues)
     {
-        // Two environment lists with no common name
+        // Two environment lists with no common name cannot hold together
         if (!string.IsNullOrEmpty(first.Environment) && !string.IsNullOrEmpty(second.Environment))
         {
             var firstEnvironments = first.Environment!.Split(',').Select(env => env.Trim()).ToList();
@@ -147,16 +148,16 @@ internal static partial class ServiceRegistrationGenerator
             !string.Equals(first.ConfigValue, second.ConfigValue, StringComparison.Ordinal))
             return false;
 
-        // Two different required values of one configuration key
+        // Two different required values of one configuration key cannot hold together
         if (!string.IsNullOrEmpty(first.EqualsValue) && !string.IsNullOrEmpty(second.EqualsValue) &&
             string.IsNullOrEmpty(first.NotEquals) && string.IsNullOrEmpty(second.NotEquals))
             return !string.Equals(first.EqualsValue, second.EqualsValue, StringComparison.OrdinalIgnoreCase);
 
-        // A NotEquals condition of the same key is the fallback of the required values. The emitted
-        // NotEquals check is case-sensitive and the Equals check is not, so the two can hold together
-        // for a value in another letter case. The earlier output is kept here: the fallback stays in
-        // the chain of a key with two or more required values, and gets its own if statement next to
-        // one required value.
+        // Any other pair of one configuration key (a NotEquals condition, or no required value) keeps
+        // the earlier rule: it shares the chain of a key with two or more required values, and each
+        // service gets its own if statement next to one required value. Such a pair can hold together
+        // (NotEquals of another value; a value in another letter case, because the emitted NotEquals
+        // check is case-sensitive and the Equals check is not). In the chain the first declared wins.
         return keysWithSeveralRequiredValues.Contains(first.ConfigValue!);
     }
 }

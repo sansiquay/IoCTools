@@ -39,9 +39,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   together.** Services for one interface went into one `if` / `else if` chain when any two of them
   had different environments or configuration values, so a service chosen by a configuration value
   could become the `else` branch of an environment check. A chain is now emitted only when each
-  pair of conditions is one of these: environment lists with no common name, or different `Equals`
-  values of one key. Else each service gets its own `if`. A `NotEquals` condition is handled as
-  before: it stays in the chain of a key with two or more `Equals` values.
+  pair of conditions can share one: environment lists with no common name, different `Equals`
+  values of one key, or, as before, a `NotEquals` condition and another condition of a key that
+  has two or more `Equals` values. Else each service gets its own `if`.
 - **`config-audit --json` now surfaces settings read/parse errors in the JSON payload and stderr.**
   The `settingsReadError` field is always present in the `config-audit --json` output: `null` on
   success, or a string describing the failure when the settings file cannot be read or parsed.

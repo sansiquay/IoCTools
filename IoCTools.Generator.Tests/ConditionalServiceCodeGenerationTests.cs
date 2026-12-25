@@ -265,8 +265,8 @@ public partial class SecondService : ITestService { }
     [Fact]
     public void ConditionalService_RequiredValuesWithNotEqualsFallback_ShareOneChain()
     {
-        // Arrange - regression guard: the fallback excludes the two required values, so no two
-        // conditions can hold together and the three services stay in one if / else-if chain
+        // Arrange - regression guard: a NotEquals fallback of a key with two required values stays
+        // in the if / else-if chain of those values, as before
         var source = @"
 using IoCTools.Abstractions.Annotations;
 

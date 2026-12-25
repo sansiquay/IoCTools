@@ -152,7 +152,9 @@ namespace Test
         var result = SourceGeneratorTestHelper.CompileWithGenerator(code);
 
         result.HasErrors.Should().BeFalse();
-        result.GetRequiredServiceRegistrationSource().Content.Should().Contain("global::Test.CreateUserHandler");
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("global::Test.CreateUserHandler");
+        registration.Should().Contain("global::App.Mediator.IRequestHandler<global::Test.CreateUser, global::Test.CreateResult>");
     }
 
     [Theory]
