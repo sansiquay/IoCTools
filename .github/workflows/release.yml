@@ -4,11 +4,22 @@ on:
   push:
     tags:
       - 'v*'
+  # For a tag whose own copy of this file cannot publish any more: this file runs, on the code of that tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish, for example v1.10.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build-test-pack:
     runs-on: ubuntu-latest
     env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       PACKED_PROJECTS: >-
         IoCTools.Testing.Abstractions/IoCTools.Testing.Abstractions.csproj
         IoCTools.Abstractions/IoCTools.Abstractions.csproj
@@ -21,6 +32,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
@@ -34,7 +47,7 @@ jobs:
       # would be left out without an error.
       - name: Check that the tag is the version of every package
         run: |
-          want="${GITHUB_REF_NAME#v}"
+          want="${RELEASE_TAG#v}"
           bad=0
           for proj in $PACKED_PROJECTS; do
             for property in Version PackageVersion; do
@@ -82,9 +95,13 @@ jobs:
           name: release-packages
           path: artifacts/*.nupkg
 
+  # Trusted Publishing: nuget.org has a policy for this repository and this file name, so no key is stored here.
+  # https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing
   publish:
     runs-on: ubuntu-latest
     needs: build-test-pack
+    permissions:
+      id-token: write
 
     steps:
       - name: Download release packages
@@ -93,10 +110,42 @@ jobs:
           name: release-packages
           path: artifacts
 
-      - name: Publish release packages
+      # One step, so that the key lives only in this shell and is used right after nuget.org gives it (it is valid for one hour).
+      - name: Get a short-lived key and publish release packages
+        shell: bash
+        env:
+          NUGET_USER: nate123456 # the nuget.org profile that made the policy
+          NUGET_AUDIENCE: https://www.nuget.org
+          NUGET_TOKEN_URL: https://www.nuget.org/api/v2/token
+          NUGET_SOURCE: https://api.nuget.org/v3/index.json
         run: |
+          fail() { echo "::error::$1"; exit 1; }
+          answer="$(mktemp)"
+          trap 'rm -f "$answer"' EXIT
+          field() { jq -r "$1 | strings | gsub(\"[\\r\\n]+\"; \" \")" "$answer" 2>/dev/null || true; }
+
+          [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || fail "GitHub gives this job no identity token (id-token: write)"
+          echo "::add-mask::$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+
+          status="$(curl --silent --max-time 60 --output "$answer" --write-out '%{http_code}' --get \
+            --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$NUGET_AUDIENCE" "$ACTIONS_ID_TOKEN_REQUEST_URL")" || true
+          [ "$status" = 200 ] || fail "GitHub refused the identity token: HTTP $status"
+          token="$(field .value)"
+          [ -n "$token" ] || fail "The answer of GitHub has no identity token"
+          echo "::add-mask::$token"
+
+          : > "$answer"
+          status="$(curl --silent --max-time 60 --output "$answer" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $token" --header 'Content-Type: application/json' \
+            --data "{\"username\": \"$NUGET_USER\", \"tokenType\": \"ApiKey\"}" "$NUGET_TOKEN_URL")" || true
+          [ "$status" = 200 ] || fail "nuget.org gave no key: HTTP $status $(field .error)"
+          key="$(field .apiKey)"
+          [ -n "$key" ] || fail "The answer of nuget.org has no key"
+          echo "::add-mask::$key"
+
           find artifacts -name '*.nupkg' ! -name '*.symbols.nupkg' -print0 | \
           xargs -0 -n1 dotnet nuget push \
-            --api-key "${{ secrets.NUGET_API_KEY }}" \
-            --source https://api.nuget.org/v3/index.json \
+            --api-key "$key" \
+            --source "$NUGET_SOURCE" \
             --skip-duplicate
