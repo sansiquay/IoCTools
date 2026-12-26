@@ -133,8 +133,9 @@ internal static class LifetimeDependencyValidator
                     serviceLifetime, candidate.Lifetime) != LifetimeViolationType.Compatible).ToList();
 
                 // IEnumerable<T> resolves every class. Any other dependency resolves one of them, and which
-                // one is not known here, so it is reported only when each one lives too short.
-                if (tooShort.Count > 0 && (isEnumerable || tooShort.Count == registered.Count))
+                // one is not known here, so it is reported only when all have one lifetime, a too short one.
+                if (tooShort.Count > 0 &&
+                    (isEnumerable || registered.All(candidate => candidate.Lifetime == tooShort[0].Lifetime)))
                     ReportLifetimeViolationsForCandidates(context, classDeclaration, classSymbol, serviceLifetime,
                         dependencyTypeName, tooShort, diagnosticConfig.LifetimeValidationSeverity,
                         allRegisteredServices);

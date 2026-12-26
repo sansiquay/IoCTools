@@ -597,6 +597,14 @@ public partial class Worker : BackgroundService
     [InlineData("IDependency",
         "[Scoped] [SkipRegistration<IDependency>] [RegisterAsAll] public partial class Dependency : IDependency, IOther { }")]
     [InlineData("IDependency[]", "[Scoped] public partial class Dependency : IDependency { }")]
+    [InlineData("IDependency",
+        "[Scoped] public partial class First : IDependency { } [Transient] public partial class Second : IDependency { }")]
+    [InlineData("Dependency",
+        "[RegisterAs<IDependency>(InstanceSharing.Shared)] public partial class Dependency : IDependency { }")]
+    [InlineData("IEnumerable<IStore<string>>",
+        "[Scoped] public partial class EntityStore<T> : IStore<T> where T : IOther { } [Singleton] public partial class TextStore : IStore<string> { }")]
+    [InlineData("IDependency",
+        "public partial class Dependency : IDependency { private partial class Settings { [InjectConfiguration(\"A:B\")] private readonly string _b; } }")]
     public void BackgroundService_DependencyWithUnknownLifetime_ReportsNoIOC012(string dependencyType,
         string dependency)
     {
@@ -630,6 +638,9 @@ public class Store<T> : IStore<T> { }
 public interface IRepo { }
 [Scoped]
 public class Repo : IRepo { }
+public interface ICache { }
+[DependsOn<IClock>]
+public partial class Cache : ICache { }
 ";
         var references = SourceGeneratorTestHelper.GetStandardReferences();
         references.Add(MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location));
@@ -653,6 +664,7 @@ public class Repo : IRepo { }
     [InlineData("SystemClock", 0)]
     [InlineData("IStore<string>", 0)]
     [InlineData("IEnumerable<IClock>", 0)]
+    [InlineData("ICache", 0)]
     [InlineData("IRepo", 1)]
     [InlineData("IEnumerable<IRepo>", 1)]
     public void BackgroundService_DependencyOfReferencedAssembly_ReportsKnownLifetimeOnly(string dependencyType,
@@ -684,6 +696,8 @@ namespace Test;
         "public abstract partial class DependencyBase : IDependency { } [Scoped] public partial class Dependency : DependencyBase { }")]
     [InlineData("IDependency",
         "[Scoped] public partial class First : IDependency { } [Scoped] public partial class Second : IDependency { }")]
+    [InlineData("IStore<Dependency>",
+        "public class Dependency { } [Scoped] public partial class Store<T> : IStore<T> where T : class { }")]
     [InlineData("IEnumerable<IDependency>",
         "[Scoped] public partial class First : IDependency { } [Singleton] public partial class Second : IDependency { } public class Third : IDependency { }")]
     [InlineData("IDependency", "[Scoped] [RegisterAs<IDependency>] public partial class Dependency : IDependency { }")]

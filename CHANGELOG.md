@@ -16,9 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `[RegisterAsAll]` is still validated at its declared lifetime. A hosted service that gets no
   `AddHostedService<T>()` call (`[SkipRegistration]`, or a class that the generated code cannot
   access) is validated as before. A hosted service without `[Singleton]` reports a dependency only
-  when IoCTools registers every class that can serve it, and each of them lives too short. When the
-  application registers one of these classes by hand, or one of them is a singleton, nothing is
-  reported. For `IEnumerable<T>` each class that IoCTools registers is checked on its own.
+  when IoCTools registers every class that can serve it, and all of them have the same, too short
+  lifetime. When the application registers one of these classes by hand, or their lifetimes differ,
+  nothing is reported. For `IEnumerable<T>` each class that IoCTools registers is checked on its
+  own. A transient dependency reports IOC013 (Warning). A registration that the application
+  replaces by hand (`services.Replace(...)`) is not seen: mark that dependency as external, or
+  change the severity.
 - **An application interface named like a mediator interface is registered again.** A class that
   implements an interface with the simple name `IRequestHandler`, `INotificationHandler`,
   `IStreamRequestHandler` or `IPipelineBehavior` was skipped in any namespace. The skip now applies

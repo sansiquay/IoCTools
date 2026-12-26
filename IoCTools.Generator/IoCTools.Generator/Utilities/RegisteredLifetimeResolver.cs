@@ -30,6 +30,9 @@ internal static class RegisteredLifetimeResolver
                 if (implementation.IsAbstract || implementation.TypeKind != TypeKind.Class) continue;
                 if (!seen.Add(implementation) || !CanServe(implementation, dependencyType)) continue;
 
+                // The container leaves an open generic class out of an IEnumerable<T> when its constraints fail
+                if (!requireAll && implementation.TypeParameters.Any(HasConstraint)) continue;
+
                 if (!IsRegisteredFor(implementation, dependencyType, currentAssembly) ||
                     isSkippedType(implementation))
                 {
@@ -69,6 +72,10 @@ internal static class RegisteredLifetimeResolver
         return false;
     }
 
+    private static bool HasConstraint(ITypeParameterSymbol parameter) =>
+        parameter.ConstraintTypes.Length > 0 || parameter.HasReferenceTypeConstraint ||
+        parameter.HasValueTypeConstraint || parameter.HasNotNullConstraint || parameter.HasConstructorConstraint;
+
     private static bool IsOrOpens(INamedTypeSymbol type, INamedTypeSymbol dependencyType) =>
         SymbolEqualityComparer.Default.Equals(type, dependencyType) ||
         (type.IsGenericType && SymbolEqualityComparer.Default.Equals(type, dependencyType.ConstructedFrom));
@@ -93,8 +100,11 @@ internal static class RegisteredLifetimeResolver
             TypeAnalyzer.IsAssignableFromIHostedService(implementation))
             return false;
 
-        // [RegisterAs<T>] registers the class and the named interfaces only
-        if (registerAs.Count > 0 && !IsOrOpens(implementation, dependencyType) &&
+        // [RegisterAs<T>] registers the named interfaces only, and the class itself for certain only when
+        // the class has a lifetime attribute (with a shared instance the application registers the class)
+        var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(implementation);
+        if (registerAs.Count > 0 &&
+            !(hasLifetimeAttribute && IsOrOpens(implementation, dependencyType)) &&
             !registerAs.Any(attr => attr.AttributeClass!.TypeArguments
                 .Any(type => SymbolEqualityComparer.Default.Equals(type, dependencyType))))
             return false;
@@ -104,14 +114,16 @@ internal static class RegisteredLifetimeResolver
             registerAsAll.ConstructorArguments[0].Value is not 1)
             return false;
 
-        if (SymbolEqualityComparer.Default.Equals(implementation.ContainingAssembly, currentAssembly))
-            return TypeAnalyzer.IsAccessibleFromGeneratedRegistrationExtension(implementation) &&
-                   DependencyLifetimeResolver.IsRegisteredService(implementation);
+        // A referenced assembly can have another implicit lifetime, so only a lifetime attribute counts
+        if (!SymbolEqualityComparer.Default.Equals(implementation.ContainingAssembly, currentAssembly))
+            return hasLifetimeAttribute;
 
-        // The metadata of a referenced assembly has no partial modifier, so only attributes count
-        var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(implementation);
-        return hasLifetimeAttribute || registerAs.Count > 0 || registerAsAll != null || attributes.Any(attr =>
-            attr.AttributeClass?.Name == "ConditionalServiceAttribute" ||
-            AttributeTypeChecker.IsDependsOnAttribute(attr));
+        if (!TypeAnalyzer.IsAccessibleFromGeneratedRegistrationExtension(implementation)) return false;
+
+        // The registration also finds the configuration fields of a nested class; such a class is
+        // registered for certain only when it has a lifetime attribute
+        return hasLifetimeAttribute ||
+               (!ServiceDiscovery.HasInjectConfigurationFieldsAcrossPartialClasses(implementation) &&
+                DependencyLifetimeResolver.IsRegisteredService(implementation));
     }
 }
