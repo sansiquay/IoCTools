@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **IOC012 can fire where the build was clean.** A hosted service with a scoped dependency now
   reports IOC012 (Error by default). `IoCToolsLifetimeValidationSeverity` changes the severity.
 - **IOC002 can fire where the build was clean.** It fires for a consumer of a class that has
-  `[InjectConfiguration]` fields and no lifetime attribute (Error by default).
+  `[InjectConfiguration]` fields and no lifetime or registration attribute (Error by default).
   `IoCToolsManualSeverity` changes the severity.
 - **IOC113 can fire where the build was clean.** An auto-deps profile type that cannot be resolved
   is now an Error.

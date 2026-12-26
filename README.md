@@ -42,6 +42,16 @@ Or directly in your project file:
 </ItemGroup>
 ```
 
+## What's New in v1.10.0
+
+A build that was clean with 1.9.1 can report new errors. [CHANGELOG.md](CHANGELOG.md) has the details and the property that changes each severity.
+
+- **IOC012** for a hosted service with a scoped dependency.
+- **IOC002** for a consumer of a class that has `[InjectConfiguration]` fields and no lifetime or registration attribute.
+- **IOC113** for an auto-deps profile type that cannot be resolved.
+- **`[ConditionalService]`** classes on one interface can register more than one class when their conditions hold together.
+- **CLI:** `services --json`, `validators --json` and `validator-graph --json` return an object with a `data` array.
+
 ## What's New in v1.9.0
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history.
