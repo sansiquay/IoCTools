@@ -5,10 +5,10 @@
         <Nullable>enable</Nullable>
         <LangVersion>latest</LangVersion>
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-        <Version>1.9.1</Version>
-        <PackageVersion>1.9.1</PackageVersion>
-        <AssemblyVersion>1.9.0.0</AssemblyVersion>
-        <FileVersion>1.9.0.0</FileVersion>
+        <Version>1.10.0</Version>
+        <PackageVersion>1.10.0</PackageVersion>
+        <AssemblyVersion>1.10.0.0</AssemblyVersion>
+        <FileVersion>1.10.0.0</FileVersion>
         <Title>IoC Tools Testing Source Generator</Title>
         <Copyright>MIT</Copyright>
         <PackageProjectUrl>https://github.com/sansiquay/IoCTools</PackageProjectUrl>
@@ -16,7 +16,7 @@
         <RepositoryType>git</RepositoryType>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
-        <PackageReleaseNotes>v1.9.1: version-coherence rebuild — no functional changes in this package. The 1.9.1 fix (InvariantCulture parsing of [InjectConfiguration] DateTime / DateTimeOffset / TimeSpan default values) landed in IoCTools.Generator. Carries forward the 1.9.0 [Cover&lt;T&gt;] ConcreteHandling knob (Auto default; ForceMock opts out of auto-concrete promotion — requires virtual public methods on the concrete target), TestFixturePipeline namespace-exact match, and FixtureEmitter static-mutable purge. See CHANGELOG.md.</PackageReleaseNotes>
+        <PackageReleaseNotes>v1.10.0: no functional change in this package; the version moves with the other IoCTools packages. The new TDIAG09 warning (ForceMock on a class with no overridable method) is in IoCTools.Generator. See CHANGELOG.md.</PackageReleaseNotes>
         <Description>Source generator for IoCTools test fixture generation - generates Mock&lt;T&gt; fields, CreateSut() factories, and typed setup helpers for test classes marked with [Cover&lt;TService&gt;].</Description>
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <DevelopmentDependency>true</DevelopmentDependency>

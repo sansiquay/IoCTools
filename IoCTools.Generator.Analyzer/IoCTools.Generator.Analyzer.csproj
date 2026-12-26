@@ -22,10 +22,10 @@
         <RootNamespace>IoCTools.Generator.Analyzer</RootNamespace>
         <PackageId>IoCTools.Generator.Analyzer</PackageId>
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-        <Version>1.9.1</Version>
-        <PackageVersion>1.9.1</PackageVersion>
-        <AssemblyVersion>1.9.0.0</AssemblyVersion>
-        <FileVersion>1.9.0.0</FileVersion>
+        <Version>1.10.0</Version>
+        <PackageVersion>1.10.0</PackageVersion>
+        <AssemblyVersion>1.10.0.0</AssemblyVersion>
+        <FileVersion>1.10.0.0</FileVersion>
         <Title>IoC Tools Analyzer Package</Title>
         <Description>Roslyn analyzer and code fixes for IoCTools — migrates [Inject] fields to [DependsOn] via IDE quick-fix.</Description>
         <Copyright>MIT</Copyright>
@@ -34,7 +34,7 @@
         <RepositoryType>git</RepositoryType>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
-        <PackageReleaseNotes>v1.9.1: version-coherence rebuild — no functional changes in this package. The 1.9.1 fix (InvariantCulture parsing of [InjectConfiguration] DateTime / DateTimeOffset / TimeSpan default values) landed in IoCTools.Generator. Carries forward 1.9.0 IoCTools.Testing work and the 1.8.0 [InjectConfiguration] null-fallback behavior change. See CHANGELOG.md.</PackageReleaseNotes>
+        <PackageReleaseNotes>v1.10.0: no functional change in this package; the version moves with the other IoCTools packages. Behavior changes are in IoCTools.Generator 1.10.0. See CHANGELOG.md.</PackageReleaseNotes>
     </PropertyGroup>
 
     <ItemGroup>

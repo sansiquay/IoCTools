@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-26
+
+### Behavior changes: read this before you update
+- **IOC012 can fire where the build was clean.** A hosted service with a scoped dependency now
+  reports IOC012 (Error by default). `IoCToolsLifetimeValidationSeverity` changes the severity.
+- **IOC002 can fire where the build was clean.** It fires for a consumer of a class that has
+  `[InjectConfiguration]` fields and no lifetime attribute (Error by default).
+  `IoCToolsManualSeverity` changes the severity.
+- **IOC113 can fire where the build was clean.** An auto-deps profile type that cannot be resolved
+  is now an Error.
+- **`[ConditionalService]` classes on one interface can register more than one class**, when their
+  conditions can hold together. The one registered last is then resolved for the interface.
+- **A class can be registered now that was skipped before.** It implements an application interface
+  named `IRequestHandler`, `INotificationHandler`, `IStreamRequestHandler` or `IPipelineBehavior`
+  that is not in the `Mediator` or `MediatR` namespace.
+- **`services --json`, `validators --json` and `validator-graph --json` return an object, not an
+  array.** Read `.data[]`.
+
+The sections below give the details.
+
+### Added
+- **TDIAG09** (Warning): `[Cover<T>(ConcreteHandling = ForceMock)]` on a concrete dependency with no
+  overridable public method. The mock cannot intercept its calls.
+- **IOC111 and IOC112** (Error) in `IoCTools.FluentValidation`: an internal error in the validator
+  analysis is reported. Before, the validator was skipped without a message.
+- **IOC113** (Error): an auto-deps profile type that cannot be resolved. Before, the attribute passed
+  the validation without a message.
+
 ### Fixed
 - **A hosted service is validated as a singleton (IOC012/IOC013).** `AddHostedService<T>()` is a
   singleton registration, but the lifetime validation read a hosted service with no lifetime
@@ -20,8 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lifetime. When the application registers one of these classes by hand, or their lifetimes differ,
   nothing is reported. For `IEnumerable<T>` each class that IoCTools registers is checked on its
   own. A transient dependency reports IOC013 (Warning). A registration that the application
-  replaces by hand (`services.Replace(...)`) is not seen: mark that dependency as external, or
-  change the severity.
+  replaces by hand (`services.Replace(...)`) is not seen: change the
+  severity, or mark that dependency as external (this can report IOC042).
 - **An application interface named like a mediator interface is registered again.** A class that
   implements an interface with the simple name `IRequestHandler`, `INotificationHandler`,
   `IStreamRequestHandler` or `IPipelineBehavior` was skipped in any namespace. The skip now applies
@@ -63,8 +91,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Previously, parse failures were silently ignored and all keys appeared missing.
   `OperationCanceledException` during settings read propagates instead of being swallowed
   into `settingsReadError`/exit 0. Closes #30, #31.
-
-## [1.10.0] - 2026-05-25
+- **IOC086 names every step of the migration.** The message now says that attributes alone register
+  nothing: add the lifetime attribute, replace the manual registration, and call the generated
+  extension method, which it names. `docs/migration.md` has a complete example.
 
 ### Added (additive, object-shaped `--json` outputs)
 - **Receipt headers (`schema_version`, `generated_at`) on all `--json` outputs.** Every `--json` payload is now wrapped in an agent-receipt envelope with a `schema_version` string (starts at `"1.0"`) and an ISO8601 UTC `generated_at` timestamp (`yyyy-MM-ddTHH:mm:ssZ`), emitted as the first two top-level fields in that order. For surfaces whose payload was already a JSON object (e.g. `evidence --json`, `suppress --json`, `validator-graph --why --json`, `doctor --json`, `explain --json`, `profile --json`, `profiles --json`, `config-audit --json`, `why --json`, `test scaffold --json`, `graph --json` / `graph --format json`), the two headers are merged in at the top of the existing object. Consumers that ignore unknown top-level keys: zero impact. The envelope is centralized in `OutputContext.WriteJson` / `OutputContext.SerializeWithReceiptHeaders`, so future `--json` surfaces inherit the headers for free. `schema_version` is the envelope contract version; bump only when envelope shape (not payload shape) changes. Format hygiene: `generated_at` is now formatted with `CultureInfo.InvariantCulture` so the timestamp shape is locked against culture-dependent locales.
@@ -80,10 +109,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   }
   ```
 
-  This is a breaking shape change for any consumer that was reading a top-level array from these three surfaces. Update consumers to read `.data[]` instead of `[]`. No other `--json` surface is affected by this wrap (all others were already object-shaped pre-change). Recommend a minor version bump.
+  This is a breaking shape change for any consumer that was reading a top-level array from these three surfaces. Update consumers to read `.data[]` instead of `[]`. No other `--json` surface is affected by this wrap (all others were already object-shaped pre-change).
 
 ### Internal
-- **`ideas.md` SHIPPED entries removed from backlog.** PR #16 converted four shipped items into `— SHIPPED` markers, but codex backlog audits kept re-recommending them because they still lived in the implementation-backlog sections. Removed the IOC032 + `InstanceSharing.Shared` awareness section, the `HelpLinkUri`/category-grouping bullets under Diagnostic UX, and the Inheritance-Aware Service Intent (1.6.3-dev.2) section. Each removed claim was re-verified against HEAD (`RedundantConfigurationValidator.GetRegisterAsInstanceSharing == "Shared"` skip; 115 descriptors with `HelpLinkUri` via `AutoDepsHelpBase`/`MigrationHelpBase`; `IoCTools.*` namespaced categories; `ServiceDiscovery.InheritsFromIoCToolsManagedBase` wired into `ServiceClassPipeline`) before deletion. No code, public API, or generated output is affected.
+- `ideas.md`: entries that are already in a release were removed.
 
 ## [1.9.1] - 2026-05-23
 
@@ -246,7 +275,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 5 new typeof() diagnostics (IOC090-IOC094)
 - 5 new test fixture diagnostics (TDIAG-01 through TDIAG-05)
 
-[Unreleased]: https://github.com/sansiquay/IoCTools/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/sansiquay/IoCTools/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/sansiquay/IoCTools/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/sansiquay/IoCTools/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/sansiquay/IoCTools/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/sansiquay/IoCTools/compare/v1.7.3...v1.8.0

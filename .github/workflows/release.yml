@@ -8,6 +8,15 @@ on:
 jobs:
   build-test-pack:
     runs-on: ubuntu-latest
+    env:
+      PACKED_PROJECTS: >-
+        IoCTools.Testing.Abstractions/IoCTools.Testing.Abstractions.csproj
+        IoCTools.Abstractions/IoCTools.Abstractions.csproj
+        IoCTools.Generator/IoCTools.Generator/IoCTools.Generator.csproj
+        IoCTools.Generator.Analyzer/IoCTools.Generator.Analyzer.csproj
+        IoCTools.Tools.Cli/IoCTools.Tools.Cli.csproj
+        IoCTools.Testing/IoCTools.Testing/IoCTools.Testing.csproj
+        IoCTools.FluentValidation/IoCTools.FluentValidation/IoCTools.FluentValidation.csproj
 
     steps:
       - name: Checkout
@@ -20,6 +29,23 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+
+      # The publish step skips a version that nuget.org already has, so a package with an old version
+      # would be left out without an error.
+      - name: Check that the tag is the version of every package
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          bad=0
+          for proj in $PACKED_PROJECTS; do
+            for property in Version PackageVersion; do
+              got="$(dotnet msbuild "$proj" -getProperty:$property)"
+              if [ "$got" != "$want" ]; then
+                echo "::error file=$proj::$property is $got, the tag wants $want"
+                bad=1
+              fi
+            done
+          done
+          exit "$bad"
 
       - name: Restore dependencies
         run: dotnet restore IoCTools.sln
@@ -46,14 +72,7 @@ jobs:
       - name: Pack release packages
         run: |
           mkdir -p artifacts
-          for proj in \
-            IoCTools.Testing.Abstractions/IoCTools.Testing.Abstractions.csproj \
-            IoCTools.Abstractions/IoCTools.Abstractions.csproj \
-            IoCTools.Generator/IoCTools.Generator/IoCTools.Generator.csproj \
-            IoCTools.Generator.Analyzer/IoCTools.Generator.Analyzer.csproj \
-            IoCTools.Tools.Cli/IoCTools.Tools.Cli.csproj \
-            IoCTools.Testing/IoCTools.Testing/IoCTools.Testing.csproj \
-            IoCTools.FluentValidation/IoCTools.FluentValidation/IoCTools.FluentValidation.csproj; do
+          for proj in $PACKED_PROJECTS; do
             dotnet pack "$proj" --configuration Release --no-build --output artifacts
           done
 
