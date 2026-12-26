@@ -1,5 +1,7 @@
 namespace IoCTools.Generator.Tests;
 
+using Microsoft.CodeAnalysis.CSharp;
+
 
 public class HostedServiceLifetimeTests
 {
@@ -545,5 +547,185 @@ public partial class Worker : BackgroundService, IWorkerStatus
 
         result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
     }
-}
 
+    private const string HostedServiceUsings = @"
+using Microsoft.Extensions.Hosting;
+using IoCTools.Abstractions.Annotations;
+using IoCTools.Abstractions.Enumerations;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+";
+
+    private static string HostedServiceWithDependency(string dependencyType) => $@"
+[DependsOn<{dependencyType}>]
+public partial class Worker : BackgroundService
+{{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+}}
+";
+
+    /// <summary>
+    ///     Regression guard: the application registers these dependencies, at a lifetime that the
+    ///     generator does not know. The implicit lifetime is a guess for them. The guess must not become
+    ///     an IOC012 error when the hosted service is a singleton only through its registration.
+    /// </summary>
+    [Theory]
+    [InlineData("IEnumerable<IDependency>", "public class Dependency : IDependency { }")]
+    [InlineData("IDependency[]", "public class Dependency : IDependency { }")]
+    [InlineData("IDependency", "[SkipRegistration] public partial class Dependency : IDependency { }")]
+    [InlineData("IEnumerable<IDependency>", "[SkipRegistration] public partial class Dependency : IDependency { }")]
+    [InlineData("Dependency", "[SkipRegistration] public partial class Dependency : IDependency { }")]
+    [InlineData("IDependency",
+        "public abstract partial class DependencyBase : IDependency { } [Singleton] public partial class Dependency : DependencyBase { }")]
+    [InlineData("Dependency",
+        "public partial class Dependency : BackgroundService { protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask; }")]
+    [InlineData("IStore<string>",
+        "[Scoped] public partial class IntStore : IStore<int> { } public class StringStore : IStore<string> { }")]
+    [InlineData("IStore<string>",
+        "[Scoped] public partial class Store<T> : IStore<T> { } [Singleton] public partial class StringStore : IStore<string> { }")]
+    [InlineData("IStore<string>",
+        "[Scoped] public partial class Store<T> : IStore<T> { } public class StringStore : IStore<string> { }")]
+    [InlineData("IDependency",
+        "[Scoped] public partial class Fake : IDependency { } [Singleton] public partial class Dependency : IDependency { }")]
+    [InlineData("IDependency",
+        "[Scoped] public partial class Fake : IDependency { } public class Dependency : IDependency { }")]
+    [InlineData("IDependency",
+        "[Scoped] [RegisterAs<IOther>] public partial class Dependency : IDependency, IOther { }")]
+    [InlineData("IDependency",
+        "[Scoped] [RegisterAsAll(RegistrationMode.DirectOnly)] public partial class Dependency : IDependency { }")]
+    [InlineData("IDependency",
+        "[Scoped] [SkipRegistration<IDependency>] [RegisterAsAll] public partial class Dependency : IDependency, IOther { }")]
+    [InlineData("IDependency[]", "[Scoped] public partial class Dependency : IDependency { }")]
+    public void BackgroundService_DependencyWithUnknownLifetime_ReportsNoIOC012(string dependencyType,
+        string dependency)
+    {
+        var source = HostedServiceUsings + @"
+namespace Test;
+
+public interface IDependency { }
+public interface IOther { }
+public interface IStore<T> { }
+" + dependency + HostedServiceWithDependency(dependencyType);
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.GetRequiredServiceRegistrationSource().Content.Should()
+            .Contain("services.AddHostedService<global::Test.Worker>");
+        result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
+        result.GetDiagnosticsByCode("IOC110").Should().BeEmpty();
+    }
+
+    private static MetadataReference BuildLibraryWithIoCToolsReference()
+    {
+        const string source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Lib;
+
+public interface IClock { }
+public class SystemClock : IClock { }
+public interface IStore<T> { }
+public class Store<T> : IStore<T> { }
+public interface IRepo { }
+[Scoped]
+public class Repo : IRepo { }
+";
+        var references = SourceGeneratorTestHelper.GetStandardReferences();
+        references.Add(MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location));
+        references.Add(MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location));
+        var compilation = CSharpCompilation.Create("Lib",
+            new[] { CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview)) },
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream);
+        emit.Success.Should().BeTrue(string.Join("\n", emit.Diagnostics));
+        return MetadataReference.CreateFromImage(stream.ToArray());
+    }
+
+    /// <summary>
+    ///     The generator reads the classes of a referenced assembly that uses IoCTools. A class with no
+    ///     IoCTools attribute has no known lifetime there; a class with a lifetime attribute has one.
+    /// </summary>
+    [Theory]
+    [InlineData("IClock", 0)]
+    [InlineData("SystemClock", 0)]
+    [InlineData("IStore<string>", 0)]
+    [InlineData("IEnumerable<IClock>", 0)]
+    [InlineData("IRepo", 1)]
+    [InlineData("IEnumerable<IRepo>", 1)]
+    public void BackgroundService_DependencyOfReferencedAssembly_ReportsKnownLifetimeOnly(string dependencyType,
+        int expectedCount)
+    {
+        var source = "using Lib;" + HostedServiceUsings + @"
+namespace Test;
+" + HostedServiceWithDependency(dependencyType);
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source,
+            additionalMetadataReferences: new[] { BuildLibraryWithIoCToolsReference() });
+
+        result.GetRequiredServiceRegistrationSource().Content.Should()
+            .Contain("services.AddHostedService<global::Test.Worker>");
+        result.GetDiagnosticsByCode("IOC012").Should().HaveCount(expectedCount);
+    }
+
+    /// <summary>
+    ///     A dependency that IoCTools registers at the implicit lifetime (Scoped) has a known lifetime.
+    /// </summary>
+    [Theory]
+    [InlineData("IDependency", "public partial class Dependency : IDependency { }")]
+    [InlineData("IEnumerable<IDependency>", "public partial class Dependency : IDependency { }")]
+    [InlineData("IEnumerable<IDependency>", "[Scoped] public partial class Dependency : IDependency { }")]
+    [InlineData("IStore<string>", "[Scoped] public partial class Store<T> : IStore<T> { }")]
+    [InlineData("Dependency", "[Scoped] public partial class Dependency : IDependency { }")]
+    [InlineData("IDependency", "public interface IWide : IDependency { } [Scoped] public partial class Dependency : IWide { }")]
+    [InlineData("IDependency",
+        "public abstract partial class DependencyBase : IDependency { } [Scoped] public partial class Dependency : DependencyBase { }")]
+    [InlineData("IDependency",
+        "[Scoped] public partial class First : IDependency { } [Scoped] public partial class Second : IDependency { }")]
+    [InlineData("IEnumerable<IDependency>",
+        "[Scoped] public partial class First : IDependency { } [Singleton] public partial class Second : IDependency { } public class Third : IDependency { }")]
+    [InlineData("IDependency", "[Scoped] [RegisterAs<IDependency>] public partial class Dependency : IDependency { }")]
+    [InlineData("IDependency", "[Scoped] [RegisterAsAll] public partial class Dependency : IDependency { }")]
+    public void BackgroundService_DependencyRegisteredAsScoped_ReportsIOC012(string dependencyType,
+        string dependency)
+    {
+        var source = HostedServiceUsings + @"
+namespace Test;
+
+public interface IDependency { }
+public interface IStore<T> { }
+" + dependency + HostedServiceWithDependency(dependencyType);
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        result.GetDiagnosticsByCode("IOC012").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("Worker");
+    }
+
+    /// <summary>
+    ///     Regression guard: IoCTools does not register a class of the skip list. The application does, at a
+    ///     lifetime that is not known here.
+    /// </summary>
+    [Fact]
+    public void BackgroundService_DependencyOnSkipList_ReportsNoIOC012()
+    {
+        var source = HostedServiceUsings + @"
+namespace Test;
+
+public interface IPlugin { }
+public partial class Plugin : IPlugin { }
+" + HostedServiceWithDependency("IPlugin");
+        const string options = @"
+namespace IoCTools.Generator.Configuration;
+
+public static class GeneratorOptions { public const string SkipAssignableTypesAdd = ""Test.IPlugin""; }
+";
+
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source, additionalSources: new[] { options });
+
+        result.GetRequiredServiceRegistrationSource().Content.Should().NotContain("Plugin>");
+        result.GetDiagnosticsByCode("IOC012").Should().BeEmpty();
+    }
+}

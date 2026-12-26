@@ -109,6 +109,52 @@ public abstract partial class BaseService
         result.GetRequiredConstructorSource("DerivedService").Content.Should().Contain("base(configuration)");
     }
 
+    [Theory]
+    [InlineData("[InjectConfiguration(\"App:Region\")] private readonly string _region;")]
+    [InlineData("[Inject] private readonly IRegion _region;")]
+    public void PartialClass_NestedClassFieldInSecondFile_StaysOutOfOuterConstructor(string nestedField)
+    {
+        // Arrange - a field of a nested class belongs to the nested class, not to the outer one
+        const string firstFile = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IRegion { }
+
+[Scoped]
+public partial class Region : IRegion { }
+
+[Scoped]
+public partial class AppService
+{
+    [InjectConfiguration(""App:Name"")] private readonly string _name;
+}";
+
+        var secondFile = $@"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public partial class AppService
+{{
+    [Scoped]
+    public partial class Nested
+    {{
+        {nestedField}
+    }}
+}}";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(firstFile, additionalSources: new[] { secondFile });
+
+        // Assert
+        var constructors = result.GeneratedSources.Where(source => source.Content.Contains("AppService(")).ToList();
+        constructors.Should().ContainSingle();
+        constructors[0].Content.Should().Contain("_name");
+        constructors[0].Content.Should().NotContain("_region");
+    }
+
     #endregion
 
     #region [Inject] fields

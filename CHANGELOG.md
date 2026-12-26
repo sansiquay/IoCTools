@@ -15,7 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `IoCToolsLifetimeValidationSeverity` to change it). A hosted service with `[RegisterAs<T>]` or
   `[RegisterAsAll]` is still validated at its declared lifetime. A hosted service that gets no
   `AddHostedService<T>()` call (`[SkipRegistration]`, or a class that the generated code cannot
-  access) is validated as before.
+  access) is validated as before. A hosted service without `[Singleton]` reports a dependency only
+  when IoCTools registers every class that can serve it, and each of them lives too short. When the
+  application registers one of these classes by hand, or one of them is a singleton, nothing is
+  reported. For `IEnumerable<T>` each class that IoCTools registers is checked on its own.
 - **An application interface named like a mediator interface is registered again.** A class that
   implements an interface with the simple name `IRequestHandler`, `INotificationHandler`,
   `IStreamRequestHandler` or `IPipelineBehavior` was skipped in any namespace. The skip now applies
@@ -27,7 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`[Inject]` and `[InjectConfiguration]` fields in a second file of a partial class are found.**
   Field discovery used the semantic model of one file for all declarations. Fields in another file
   were dropped from the constructor (`[InjectConfiguration]`) or stopped the diagnostics with
-  IOC997 (`[Inject]`). The same applies to a base class declared in another file.
+  IOC997 (`[Inject]`). The same applies to a base class declared in another file. A field of a
+  nested class no longer goes into the constructor of the outer class.
 - **A class with `[InjectConfiguration]` fields and no service intent no longer counts as
   registered.** Such a class gets a constructor and no registration, but the diagnostics treated it
   as registered, so a consumer failed at resolution with a clean build. **Behavior change:** the
@@ -39,9 +43,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   together.** Services for one interface went into one `if` / `else if` chain when any two of them
   had different environments or configuration values, so a service chosen by a configuration value
   could become the `else` branch of an environment check. A chain is now emitted only when each
-  pair of conditions can share one: environment lists with no common name, different `Equals`
-  values of one key, or, as before, a `NotEquals` condition and another condition of a key that
-  has two or more `Equals` values. Else each service gets its own `if`.
+  pair of conditions can share one: environment lists with no common name, or different `Equals`
+  values of one key. As before, a `NotEquals` condition shares the chain of its key when the key
+  has two or more `Equals` values, or when the services have two or more different environments.
+  Else each service gets its own `if`. **Behavior change:** without a chain each service whose
+  condition holds is registered, and the one registered last is resolved for the interface; in the
+  chain it was the one declared first. An `Equals` and a `NotEquals` condition with the same value
+  can hold together: `Equals` ignores the letter case and `NotEquals` does not, so a JSON `true`
+  (read as `True`) satisfies both `Equals = "true"` and `NotEquals = "true"`. Such a pair next to
+  `Development` and `Staging` services without the pair's condition was one chain before and is not
+  one now. Write `NotEquals = "true,True"`, or use two `Equals` values.
 - **`config-audit --json` now surfaces settings read/parse errors in the JSON payload and stderr.**
   The `settingsReadError` field is always present in the `config-audit --json` output: `null` on
   success, or a string describing the failure when the settings file cannot be read or parsed.

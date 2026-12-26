@@ -22,7 +22,8 @@ internal static class ConfigurationFieldAnalyzer
                 // A partial class can span more than one file; each file needs the model of its own tree.
                 var declarationModel = SemanticModelResolver.GetModelFor(declaringSyntaxRef, semanticModel);
 
-                foreach (var fieldDeclaration in typeDeclaration.DescendantNodes().OfType<FieldDeclarationSyntax>())
+                // Members, not DescendantNodes: a field of a nested class belongs to the nested class
+                foreach (var fieldDeclaration in typeDeclaration.Members.OfType<FieldDeclarationSyntax>())
                 {
                     // Skip static and const fields
                     var modifiers = fieldDeclaration.Modifiers;

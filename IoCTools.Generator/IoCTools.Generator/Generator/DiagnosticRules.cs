@@ -598,11 +598,12 @@ internal static class DiagnosticRules
         Dictionary<string, List<INamedTypeSymbol>> allImplementations,
         DiagnosticConfiguration diagnosticConfig,
         INamedTypeSymbol classSymbol,
-        string implicitLifetime)
+        string implicitLifetime,
+        Func<INamedTypeSymbol, bool> isSkippedType)
     {
         LifetimeDependencyValidator
             .ValidateLifetimeDependencies(context, classDeclaration, hierarchyDependencies, serviceLifetimes,
-                allRegisteredServices, allImplementations, diagnosticConfig, classSymbol, implicitLifetime);
+                allRegisteredServices, allImplementations, diagnosticConfig, classSymbol, implicitLifetime, isSkippedType);
     }
 
     internal static void ValidateIEnumerableLifetimes(SourceProductionContext context,

@@ -102,10 +102,15 @@ internal static class LifetimeDependencyValidator
         Dictionary<string, List<INamedTypeSymbol>> allImplementations,
         DiagnosticConfiguration diagnosticConfig,
         INamedTypeSymbol classSymbol,
-        string implicitLifetime)
+        string implicitLifetime,
+        Func<INamedTypeSymbol, bool> isSkippedType)
     {
         var serviceLifetime = LifetimeUtilities.GetRegisteredLifetimeFromSymbol(classSymbol, implicitLifetime);
         if (serviceLifetime == null) return;
+
+        // True for a hosted service whose singleton lifetime comes from AddHostedService<T>() only
+        var isSingletonByRegistration =
+            serviceLifetime != LifetimeUtilities.GetServiceLifetimeFromSymbol(classSymbol, implicitLifetime);
 
         foreach (var dependency in hierarchyDependencies.AllDependenciesWithExternalFlag)
         {
@@ -113,6 +118,29 @@ internal static class LifetimeDependencyValidator
             if (dependency.Source == DependencySource.ConfigurationInjection) continue;
 
             var dependencyTypeName = dependency.ServiceType.ToDisplayString();
+            if (isSingletonByRegistration)
+            {
+                var isEnumerable = dependency.ServiceType.OriginalDefinition.SpecialType ==
+                                   SpecialType.System_Collections_Generic_IEnumerable_T;
+                var servedType = isEnumerable
+                    ? ((INamedTypeSymbol)dependency.ServiceType).TypeArguments[0]
+                    : dependency.ServiceType;
+                if (servedType is not INamedTypeSymbol servedNamedType) continue;
+
+                var registered = RegisteredLifetimeResolver.GetCandidates(servedNamedType, allImplementations,
+                    implicitLifetime, !isEnumerable, classSymbol.ContainingAssembly, isSkippedType);
+                var tooShort = registered.Where(candidate => LifetimeCompatibilityChecker.GetViolationType(
+                    serviceLifetime, candidate.Lifetime) != LifetimeViolationType.Compatible).ToList();
+
+                // IEnumerable<T> resolves every class. Any other dependency resolves one of them, and which
+                // one is not known here, so it is reported only when each one lives too short.
+                if (tooShort.Count > 0 && (isEnumerable || tooShort.Count == registered.Count))
+                    ReportLifetimeViolationsForCandidates(context, classDeclaration, classSymbol, serviceLifetime,
+                        dependencyTypeName, tooShort, diagnosticConfig.LifetimeValidationSeverity,
+                        allRegisteredServices);
+                continue;
+            }
+
             var enumerableTypeInfo = CollectionUtilities.ExtractIEnumerableFromWrappedType(dependencyTypeName);
             if (enumerableTypeInfo != null)
             {

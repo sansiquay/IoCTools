@@ -121,11 +121,15 @@ internal static partial class ServiceRegistrationGenerator
                 .Where(g => g.Select(s => s.Condition.EqualsValue).Distinct().Count() > 1)
                 .Select(g => g.Key),
             StringComparer.Ordinal);
+        var hasSeveralEnvironments = services.Select(s => s.Condition.Environment)
+            .Where(environment => !string.IsNullOrEmpty(environment))
+            .Distinct()
+            .Count() > 1;
 
         for (var i = 0; i < services.Count; i++)
             for (var j = i + 1; j < services.Count; j++)
                 if (!CanShareChain(services[i].Condition, services[j].Condition,
-                        keysWithSeveralRequiredValues))
+                        keysWithSeveralRequiredValues, hasSeveralEnvironments))
                     return false;
 
         return true;
@@ -133,7 +137,8 @@ internal static partial class ServiceRegistrationGenerator
 
     private static bool CanShareChain(ConditionalServiceCondition first,
         ConditionalServiceCondition second,
-        HashSet<string> keysWithSeveralRequiredValues)
+        HashSet<string> keysWithSeveralRequiredValues,
+        bool hasSeveralEnvironments)
     {
         // Two environment lists with no common name cannot hold together
         if (!string.IsNullOrEmpty(first.Environment) && !string.IsNullOrEmpty(second.Environment))
@@ -154,10 +159,11 @@ internal static partial class ServiceRegistrationGenerator
             return !string.Equals(first.EqualsValue, second.EqualsValue, StringComparison.OrdinalIgnoreCase);
 
         // Any other pair of one configuration key (a NotEquals condition, or no required value) keeps
-        // the earlier rule: it shares the chain of a key with two or more required values, and each
-        // service gets its own if statement next to one required value. Such a pair can hold together
-        // (NotEquals of another value; a value in another letter case, because the emitted NotEquals
-        // check is case-sensitive and the Equals check is not). In the chain the first declared wins.
-        return keysWithSeveralRequiredValues.Contains(first.ConfigValue!);
+        // the earlier rule: it shares a chain when the key has two or more required values, or when the
+        // group has two or more different environments; else each service gets its own if statement.
+        // Such a pair can hold together (NotEquals of another value; a value in another letter case,
+        // because the emitted NotEquals check is case-sensitive and the Equals check is not). In the
+        // chain the first declared wins.
+        return hasSeveralEnvironments || keysWithSeveralRequiredValues.Contains(first.ConfigValue!);
     }
 }

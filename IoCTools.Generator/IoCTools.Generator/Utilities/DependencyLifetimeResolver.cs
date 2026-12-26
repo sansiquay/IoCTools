@@ -154,7 +154,7 @@ internal static class DependencyLifetimeResolver
     /// and including them as lifetime candidates produces phantom diagnostics — that is the
     /// regression the IOC002 path was protecting against, so we replicate the same gate here.
     /// </summary>
-    private static bool IsRegisteredService(INamedTypeSymbol impl)
+    internal static bool IsRegisteredService(INamedTypeSymbol impl)
     {
         // Explicit lifetime / inherited lifetime
         var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(impl);

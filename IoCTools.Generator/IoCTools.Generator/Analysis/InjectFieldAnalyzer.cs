@@ -37,7 +37,8 @@ internal static class InjectFieldAnalyzer
             // A partial class can span more than one file; each file needs the model of its own tree.
             var declarationModel = SemanticModelResolver.GetModelFor(declaringSyntaxRef, semanticModel);
 
-            foreach (var fieldDeclaration in typeDeclaration.DescendantNodes().OfType<FieldDeclarationSyntax>())
+            // Members, not DescendantNodes: a field of a nested class belongs to the nested class
+            foreach (var fieldDeclaration in typeDeclaration.Members.OfType<FieldDeclarationSyntax>())
             {
                 var modifiers = fieldDeclaration.Modifiers;
                 if (modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword) || m.IsKind(SyntaxKind.ConstKeyword)))
@@ -126,7 +127,7 @@ internal static class InjectFieldAnalyzer
             {
                 if (declaringSyntaxRef.GetSyntax() is not TypeDeclarationSyntax typeDeclaration) continue;
 
-                foreach (var fieldDeclaration in typeDeclaration.DescendantNodes().OfType<FieldDeclarationSyntax>())
+                foreach (var fieldDeclaration in typeDeclaration.Members.OfType<FieldDeclarationSyntax>())
                 {
                     var hasInject = false;
                     var hasExternalService = false;

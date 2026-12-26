@@ -331,6 +331,48 @@ public interface IPayment { }
         registration.Should().NotContain("else if");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConditionalService_EqualsAndNotEqualsInOneEnvironment_KeepChainWithOtherEnvironment(
+        bool environmentServiceLast)
+    {
+        // Arrange - regression guard: the documented example of ConditionalServiceAttribute. The
+        // environment service shares a chain with the pair, so the pair stays in one chain too. With
+        // separate if statements a JSON boolean ("True") would register both classes of the pair.
+        const string environmentService = @"
+[ConditionalService(Environment = ""Development"")]
+public partial class MockPayment : IPayment { }
+";
+        const string configurationServices = @"
+[ConditionalService(Environment = ""Testing"", ConfigValue = ""Testing:PaymentSuccess"", Equals = ""true"")]
+public partial class SuccessPayment : IPayment { }
+
+[ConditionalService(Environment = ""Testing"", ConfigValue = ""Testing:PaymentSuccess"", NotEquals = ""true"")]
+public partial class FailurePayment : IPayment { }
+";
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IPayment { }
+" + (environmentServiceLast
+            ? configurationServices + environmentService
+            : environmentService + configurationServices);
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.MockPayment>()");
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.SuccessPayment>()");
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.FailurePayment>()");
+        Regex.Matches(registration, @"else if \(").Count.Should().Be(2);
+    }
+
     #endregion
 
     #region Using Statements and Imports Tests
