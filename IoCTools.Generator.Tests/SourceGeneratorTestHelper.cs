@@ -27,16 +27,20 @@ public static class SourceGeneratorTestHelper
 {
     /// <summary>
     ///     Compiles source code with the IoCTools generator and returns results. Optionally accepts additional referenced
-    ///     assemblies to simulate multi-project graphs.
+    ///     assemblies to simulate multi-project graphs. Each entry of <paramref name="additionalSources" /> becomes its
+    ///     own syntax tree, so a partial class can span more than one file.
     /// </summary>
     public static GeneratorTestResult CompileWithGenerator(string sourceCode,
         bool includeSystemReferences = true,
         Dictionary<string, string>? analyzerBuildProperties = null,
         Assembly[]? additionalReferences = null,
-        MetadataReference[]? additionalMetadataReferences = null)
+        MetadataReference[]? additionalMetadataReferences = null,
+        string[]? additionalSources = null)
     {
-        var syntaxTree = CSharpSyntaxTree.ParseText(sourceCode,
-            new CSharpParseOptions(LanguageVersion.Preview));
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var syntaxTrees = new List<SyntaxTree> { CSharpSyntaxTree.ParseText(sourceCode, parseOptions) };
+        foreach (var additionalSource in additionalSources ?? Array.Empty<string>())
+            syntaxTrees.Add(CSharpSyntaxTree.ParseText(additionalSource, parseOptions));
 
         // Start with essential system references to ensure fundamental types are available
         var references = new HashSet<string>(); // Use HashSet to avoid duplicates
@@ -219,7 +223,7 @@ public static class SourceGeneratorTestHelper
 
         var compilation = CSharpCompilation.Create(
             "TestAssembly",
-            new[] { syntaxTree },
+            syntaxTrees,
             metadataRefs,
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
@@ -267,7 +271,7 @@ public static class SourceGeneratorTestHelper
 
         // Extract results
         var generatedSources = new List<GeneratedSource>();
-        var originalSyntaxTreeCount = 1; // Original source
+        var originalSyntaxTreeCount = syntaxTrees.Count; // Original sources
 
         foreach (var tree in outputCompilation.SyntaxTrees.Skip(originalSyntaxTreeCount))
         {

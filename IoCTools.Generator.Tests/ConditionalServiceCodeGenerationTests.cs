@@ -183,6 +183,196 @@ public partial class CombinedConditionService : ITestService
         closeParenCount.Should().Be(openParenCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConditionalService_MixedEnvAndConfigSameInterface_ConfigServiceGetsOwnIf(bool configServiceFirst)
+    {
+        // Arrange - two services chosen by environment and one chosen by a configuration value.
+        // The configuration value does not depend on the environment, so its registration must
+        // not be an else-branch of the environment checks (or the other way round).
+        const string environmentServices = @"
+[ConditionalService(Environment = ""Development"")]
+public partial class DevCache : ICache { }
+
+[ConditionalService(Environment = ""Production"")]
+public partial class ProdCache : ICache { }
+";
+        const string configService = @"
+[ConditionalService(ConfigValue = ""Cache:Provider"", Equals = ""Redis"")]
+public partial class RedisCache : ICache { }
+";
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface ICache { }
+" + (configServiceFirst ? configService + environmentServices : environmentServices + configService);
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+
+        const string developmentCheck =
+            "if (string.Equals(environment, \"Development\", StringComparison.OrdinalIgnoreCase))";
+        const string productionCheck =
+            "if (string.Equals(environment, \"Production\", StringComparison.OrdinalIgnoreCase))";
+        const string redisCheck =
+            "if (string.Equals(configuration[\"Cache:Provider\"], \"Redis\", StringComparison.OrdinalIgnoreCase))";
+
+        // Each service has its own statement in both declaration orders: no registration depends
+        // on a condition of another service
+        registration.Should().Contain(redisCheck);
+        registration.Should().Contain(developmentCheck);
+        registration.Should().Contain(productionCheck);
+        registration.Should().NotContain("else if");
+    }
+
+    [Fact]
+    public void ConditionalService_OverlappingEnvironmentLists_EachServiceGetsOwnIf()
+    {
+        // Arrange - both services apply in the Testing environment, so neither can be the
+        // else-branch of the other
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface ITestService { }
+
+[ConditionalService(Environment = ""Development,Testing"")]
+public partial class FirstService : ITestService { }
+
+[ConditionalService(Environment = ""Testing,Production"")]
+public partial class SecondService : ITestService { }
+";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.ITestService, Test.FirstService>()");
+        registration.Should().Contain("AddScoped<Test.ITestService, Test.SecondService>()");
+        registration.Should().NotContain("else if");
+    }
+
+    [Fact]
+    public void ConditionalService_RequiredValuesWithNotEqualsFallback_ShareOneChain()
+    {
+        // Arrange - regression guard: a NotEquals fallback of a key with two required values stays
+        // in the if / else-if chain of those values, as before
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface ICache { }
+
+[ConditionalService(ConfigValue = ""Cache:Provider"", Equals = ""Redis"")]
+public partial class RedisCache : ICache { }
+
+[ConditionalService(ConfigValue = ""Cache:Provider"", Equals = ""Memory"")]
+public partial class MemoryCache : ICache { }
+
+[ConditionalService(ConfigValue = ""Cache:Provider"", NotEquals = ""Redis,Memory"")]
+public partial class NoCache : ICache { }
+";
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.ICache, Test.RedisCache>()");
+        registration.Should().Contain("AddScoped<Test.ICache, Test.MemoryCache>()");
+        registration.Should().Contain("AddScoped<Test.ICache, Test.NoCache>()");
+        Regex.Matches(registration, @"else if \(").Count.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConditionalService_OneRequiredValueWithNotEqualsFallback_EachServiceGetsOwnIf(bool fallbackFirst)
+    {
+        // Arrange - regression guard: the emitted NotEquals check is case-sensitive and the Equals
+        // check is not (a JSON boolean reads as ""True""), so the two conditions can hold together.
+        // A chain would then drop the service that is declared second.
+        const string fallback = @"
+[ConditionalService(ConfigValue = ""Features:NewPayment"", NotEquals = ""true"")]
+public partial class LegacyPayment : IPayment { }
+";
+        const string required = @"
+[ConditionalService(ConfigValue = ""Features:NewPayment"", Equals = ""true"")]
+public partial class NewPayment : IPayment { }
+";
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IPayment { }
+" + (fallbackFirst ? fallback + required : required + fallback);
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.LegacyPayment>()");
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.NewPayment>()");
+        registration.Should().NotContain("else if");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConditionalService_EqualsAndNotEqualsInOneEnvironment_KeepChainWithOtherEnvironment(
+        bool environmentServiceLast)
+    {
+        // Arrange - regression guard: the documented example of ConditionalServiceAttribute. The
+        // environment service shares a chain with the pair, so the pair stays in one chain too. With
+        // separate if statements a JSON boolean ("True") would register both classes of the pair.
+        const string environmentService = @"
+[ConditionalService(Environment = ""Development"")]
+public partial class MockPayment : IPayment { }
+";
+        const string configurationServices = @"
+[ConditionalService(Environment = ""Testing"", ConfigValue = ""Testing:PaymentSuccess"", Equals = ""true"")]
+public partial class SuccessPayment : IPayment { }
+
+[ConditionalService(Environment = ""Testing"", ConfigValue = ""Testing:PaymentSuccess"", NotEquals = ""true"")]
+public partial class FailurePayment : IPayment { }
+";
+        var source = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace Test;
+
+public interface IPayment { }
+" + (environmentServiceLast
+            ? configurationServices + environmentService
+            : environmentService + configurationServices);
+
+        // Act
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(source);
+
+        // Assert
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.MockPayment>()");
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.SuccessPayment>()");
+        registration.Should().Contain("AddScoped<Test.IPayment, Test.FailurePayment>()");
+        Regex.Matches(registration, @"else if \(").Count.Should().Be(2);
+    }
+
     #endregion
 
     #region Using Statements and Imports Tests

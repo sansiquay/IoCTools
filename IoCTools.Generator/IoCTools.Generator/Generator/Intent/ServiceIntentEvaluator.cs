@@ -31,4 +31,16 @@ internal static class ServiceIntentEvaluator
 
         return intent;
     }
+
+    /// <summary>
+    ///     A class with injected fields and the non-generic [SkipRegistration] gets a constructor and no
+    ///     registration: the attribute says that the application registers the class. The diagnostics
+    ///     count such a class as registered, so that its consumers get no IOC001/IOC002.
+    /// </summary>
+    internal static bool HasManualRegistrationIntent(
+        INamedTypeSymbol classSymbol,
+        bool hasInjectFields,
+        bool hasInjectConfigurationFields) =>
+        (hasInjectFields || hasInjectConfigurationFields) &&
+        classSymbol.GetAttributes().Any(AttributeTypeChecker.IsNonGenericSkipRegistrationAttribute);
 }

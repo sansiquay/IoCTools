@@ -12,10 +12,10 @@ Control analyzer severity per diagnostic category:
 
 ```xml
 <PropertyGroup>
-  <!-- Missing implementation diagnostics (IOC001, IOC002) -->
+  <!-- Missing implementation diagnostics (IOC001) -->
   <IoCToolsNoImplementationSeverity>Error</IoCToolsNoImplementationSeverity>
 
-  <!-- Manual registration diagnostics (IOC081-IOC086, IOC090-IOC095) -->
+  <!-- Unregistered implementation (IOC002) and manual registration diagnostics (IOC081-IOC086, IOC090-IOC095) -->
   <IoCToolsManualSeverity>Warning</IoCToolsManualSeverity>
 
   <!-- Lifetime validation diagnostics (IOC012, IOC013, IOC015, IOC087) -->
@@ -53,7 +53,7 @@ Control which service types are registered:
 </PropertyGroup>
 ```
 
-**Default:** Skips ASP.NET `ControllerBase` only.
+**Default:** Skips ASP.NET `ControllerBase`, and classes that implement `IRequestHandler`, `INotificationHandler`, `IStreamRequestHandler` or `IPipelineBehavior` from the `Mediator` or `MediatR` namespace (those libraries register their own handlers). An interface with one of these names in another namespace is not skipped.
 
 ### Cross-Assembly Interface Patterns
 
@@ -198,8 +198,8 @@ public static class GeneratorOptions
 
 | MSBuild Property | Affects Diagnostics | Default |
 |------------------|-------------------|---------|
-| `IoCToolsNoImplementationSeverity` | IOC001, IOC002 | Error |
-| `IoCToolsManualSeverity` | IOC081-IOC086, IOC090-IOC095 | Info |
+| `IoCToolsNoImplementationSeverity` | IOC001 | Error |
+| `IoCToolsManualSeverity` | IOC002 (default Error); IOC081-IOC086, IOC090-IOC095 | Info |
 | `IoCToolsLifetimeValidationSeverity` | IOC012, IOC013, IOC015, IOC087 | Error |
 | `IoCToolsInjectDeprecationSeverity` | IOC095 (`[Inject]` deprecation, 1.6.0+) | Warning (1.6), Error (1.7) |
 

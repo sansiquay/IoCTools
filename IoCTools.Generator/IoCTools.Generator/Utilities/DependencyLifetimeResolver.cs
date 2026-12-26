@@ -2,6 +2,8 @@ namespace IoCTools.Generator.Utilities;
 
 using System;
 
+using IoCTools.Generator.Generator.Intent;
+
 /// <summary>
 /// One implementation candidate the analyzer found for a dependency interface.
 /// The diagnostic enumerates these so the message reports every impl whose lifetime
@@ -152,7 +154,7 @@ internal static class DependencyLifetimeResolver
     /// and including them as lifetime candidates produces phantom diagnostics — that is the
     /// regression the IOC002 path was protecting against, so we replicate the same gate here.
     /// </summary>
-    private static bool IsRegisteredService(INamedTypeSymbol impl)
+    internal static bool IsRegisteredService(INamedTypeSymbol impl)
     {
         // Explicit lifetime / inherited lifetime
         var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(impl);
@@ -170,7 +172,11 @@ internal static class DependencyLifetimeResolver
             if (AttributeTypeChecker.IsDependsOnAttribute(attr)) return true;
         }
 
-        // Inject / DependsOn fields are evidence of being a service (matches HasServiceInferenceIndicators).
+        // [Inject] fields are evidence of being a service. [InjectConfiguration] fields are not: a class
+        // with configuration fields and no explicit intent gets a constructor and no registration
+        // (same rule as ServiceIntentEvaluator, which decides the registration).
+        var hasInjectFields = false;
+        var hasInjectConfigurationFields = false;
         foreach (var member in impl.GetMembers())
         {
             if (member is IFieldSymbol field)
@@ -178,14 +184,18 @@ internal static class DependencyLifetimeResolver
                 foreach (var attr in field.GetAttributes())
                 {
                     var name = attr.AttributeClass?.Name;
-                    if (name == "InjectAttribute" || name == "InjectConfigurationAttribute")
-                        return true;
+                    if (name == "InjectAttribute") hasInjectFields = true;
+                    if (name == "InjectConfigurationAttribute") hasInjectConfigurationFields = true;
                 }
             }
         }
 
+        if (hasInjectFields && !hasInjectConfigurationFields) return true;
+        if (ServiceIntentEvaluator.HasManualRegistrationIntent(impl, hasInjectFields, hasInjectConfigurationFields))
+            return true;
+
         // Partial class implementing an interface: ServiceDiscovery treats this as a registered service.
-        if (impl.Interfaces.Any())
+        if (!hasInjectConfigurationFields && impl.Interfaces.Any())
         {
             foreach (var syntaxRef in impl.DeclaringSyntaxReferences)
             {
