@@ -111,25 +111,59 @@ internal static partial class ServiceRegistrationGenerator
         var uniqueClasses = services.Select(s => s.ClassSymbol.ToDisplayString()).Distinct().Count();
         if (uniqueClasses <= 1) return false;
 
-        var environmentServices = services.Where(s => !string.IsNullOrEmpty(s.Condition.Environment)).ToList();
-        if (environmentServices.Count > 1)
+        // An if / else-if chain registers the first match only, so two conditions that can hold
+        // together must not share one. The group gets a chain only when each pair of its conditions
+        // can share one; else each service gets its own if statement.
+        var keysWithSeveralRequiredValues = new HashSet<string>(
+            services.Where(s => !string.IsNullOrEmpty(s.Condition.ConfigValue) &&
+                                !string.IsNullOrEmpty(s.Condition.EqualsValue))
+                .GroupBy(s => s.Condition.ConfigValue!, StringComparer.Ordinal)
+                .Where(g => g.Select(s => s.Condition.EqualsValue).Distinct().Count() > 1)
+                .Select(g => g.Key),
+            StringComparer.Ordinal);
+        var hasSeveralEnvironments = services.Select(s => s.Condition.Environment)
+            .Where(environment => !string.IsNullOrEmpty(environment))
+            .Distinct()
+            .Count() > 1;
+
+        for (var i = 0; i < services.Count; i++)
+            for (var j = i + 1; j < services.Count; j++)
+                if (!CanShareChain(services[i].Condition, services[j].Condition,
+                        keysWithSeveralRequiredValues, hasSeveralEnvironments))
+                    return false;
+
+        return true;
+    }
+
+    private static bool CanShareChain(ConditionalServiceCondition first,
+        ConditionalServiceCondition second,
+        HashSet<string> keysWithSeveralRequiredValues,
+        bool hasSeveralEnvironments)
+    {
+        // Two environment lists with no common name cannot hold together
+        if (!string.IsNullOrEmpty(first.Environment) && !string.IsNullOrEmpty(second.Environment))
         {
-            var envs = environmentServices.Select(s => s.Condition.Environment).Distinct().ToList();
-            if (envs.Count > 1) return true;
+            var firstEnvironments = first.Environment!.Split(',').Select(env => env.Trim()).ToList();
+            var hasCommonEnvironment = second.Environment!.Split(',').Select(env => env.Trim())
+                .Any(env => firstEnvironments.Contains(env, StringComparer.OrdinalIgnoreCase));
+            if (!hasCommonEnvironment) return true;
         }
 
-        var configServices = services.Where(s => !string.IsNullOrEmpty(s.Condition.ConfigValue)).ToList();
-        if (configServices.Count > 1)
-        {
-            var groups = configServices.GroupBy(s => s.Condition.ConfigValue);
-            foreach (var g in groups)
-            {
-                var equalsValues = g.Where(s => !string.IsNullOrEmpty(s.Condition.EqualsValue))
-                    .Select(s => s.Condition.EqualsValue).Distinct().ToList();
-                if (equalsValues.Count > 1) return true;
-            }
-        }
+        if (string.IsNullOrEmpty(first.ConfigValue) ||
+            !string.Equals(first.ConfigValue, second.ConfigValue, StringComparison.Ordinal))
+            return false;
 
-        return false;
+        // Two different required values of one configuration key cannot hold together
+        if (!string.IsNullOrEmpty(first.EqualsValue) && !string.IsNullOrEmpty(second.EqualsValue) &&
+            string.IsNullOrEmpty(first.NotEquals) && string.IsNullOrEmpty(second.NotEquals))
+            return !string.Equals(first.EqualsValue, second.EqualsValue, StringComparison.OrdinalIgnoreCase);
+
+        // Any other pair of one configuration key (a NotEquals condition, or no required value) keeps
+        // the earlier rule: it shares a chain when the key has two or more required values, or when the
+        // group has two or more different environments; else each service gets its own if statement.
+        // Such a pair can hold together (NotEquals of another value; a value in another letter case,
+        // because the emitted NotEquals check is case-sensitive and the Equals check is not). In the
+        // chain the first declared wins.
+        return hasSeveralEnvironments || keysWithSeveralRequiredValues.Contains(first.ConfigValue!);
     }
 }

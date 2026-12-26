@@ -658,10 +658,14 @@ public partial class CacheService
         var ioc013Diagnostics = result.GetDiagnosticsByCode("IOC013");
         var ioc014Diagnostics = result.GetDiagnosticsByCode("IOC014");
 
-        ioc012Diagnostics.Should().ContainSingle(); // Singleton -> Scoped
-        ioc012Diagnostics[0].Severity.Should().Be(DiagnosticSeverity.Error);
-        ioc013Diagnostics.Should().ContainSingle(); // Singleton -> Transient
-        ioc013Diagnostics[0].Severity.Should().Be(DiagnosticSeverity.Warning);
+        // AddHostedService<T>() registers ProcessingService as a singleton, whatever its lifetime
+        // attribute says. Both it and CacheService capture the scoped and the transient dependency.
+        ioc012Diagnostics.Should().HaveCount(2); // Singleton -> Scoped
+        ioc012Diagnostics.Should().OnlyContain(d => d.Severity == DiagnosticSeverity.Error);
+        ioc012Diagnostics.Select(d => d.GetMessage()).Should()
+            .Contain(m => m.Contains("'ProcessingService'")).And.Contain(m => m.Contains("'CacheService'"));
+        ioc013Diagnostics.Should().HaveCount(2); // Singleton -> Transient
+        ioc013Diagnostics.Should().OnlyContain(d => d.Severity == DiagnosticSeverity.Warning);
         // No IOC014 errors for hosted services - their lifetime is managed by AddHostedService()
         ioc014Diagnostics.Should().BeEmpty();
     }

@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
+using IoCTools.Generator.Generator.Intent;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -64,12 +66,24 @@ internal static class DiagnosticScan
                                           classSymbol.Interfaces.Any();
 
             var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(classSymbol);
-            var hasExplicitServiceIntent = hasConditionalServiceAttribute || hasRegisterAsAllAttribute ||
-                                           hasRegisterAsAttribute || isHostedService || hasLifetimeAttribute ||
-                                           (isPartialWithInterfaces && !hasDependsOnAttribute &&
-                                            !hasInjectConfigurationFields);
 
-            if (hasExplicitServiceIntent || hasInjectFields || hasDependsOnAttribute || hasInjectConfigurationFields)
+            // Same predicate as the registration side (RegistrationSelector): a class that gets no
+            // registration must not count as registered here, or its consumers get no IOC001/IOC002.
+            var hasExplicitServiceIntent = ServiceIntentEvaluator.HasExplicitServiceIntent(
+                classSymbol,
+                hasInjectFields,
+                hasInjectConfigurationFields,
+                hasDependsOnAttribute,
+                hasConditionalServiceAttribute,
+                hasRegisterAsAllAttribute,
+                hasRegisterAsAttribute,
+                hasLifetimeAttribute,
+                isHostedService,
+                isPartialWithInterfaces);
+
+            if (hasExplicitServiceIntent ||
+                ServiceIntentEvaluator.HasManualRegistrationIntent(classSymbol, hasInjectFields,
+                    hasInjectConfigurationFields))
             {
                 if (globalProcessedClasses.Add(classKey)) servicesWithAttributes.Add(classSymbol);
                 else continue;

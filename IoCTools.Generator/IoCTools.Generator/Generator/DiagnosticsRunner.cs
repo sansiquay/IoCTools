@@ -5,6 +5,8 @@ using System.Collections.Immutable;
 
 using Diagnostics.Validators;
 
+using Intent;
+
 using IoCTools.Generator.Diagnostics;
 using IoCTools.Generator.Utilities;
 
@@ -104,7 +106,8 @@ internal static class DiagnosticsRunner
                     ValidateDependenciesComplete(context, serviceInfo.ClassDeclaration, hierarchyDependencies,
                         allRegisteredServices, allImplementations, serviceLifetimes, diagnosticConfig,
                         serviceInfo.SemanticModel, serviceInfo.ClassSymbol, implicitLifetime,
-                        compilation, autoDepsOptions, isTestProject);
+                        compilation, autoDepsOptions, isTestProject,
+                        type => TypeSkipEvaluator.ShouldSkipRegistration(type, compilation, styleOptions));
             }
 
             // IOC050/IOC051: manual registrations overlapping IoCTools (runs after lifetimes map is built)
@@ -153,7 +156,8 @@ internal static class DiagnosticsRunner
         string implicitLifetime,
         Compilation? compilation = null,
         ImmutableDictionary<string, string>? autoDepsOptions = null,
-        bool isTestProject = false)
+        bool isTestProject = false,
+        Func<INamedTypeSymbol, bool>? isSkippedType = null)
     {
         if (!diagnosticConfig.DiagnosticsEnabled) return;
 
@@ -214,7 +218,8 @@ internal static class DiagnosticsRunner
             // IOC012/IOC013/IOC087/IOC110
             DiagnosticRules.ValidateLifetimeDependencies(context, classDeclaration, hierarchyDependencies,
                 serviceLifetimes,
-                allRegisteredServices, allImplementations, diagnosticConfig, classSymbol, implicitLifetime);
+                allRegisteredServices, allImplementations, diagnosticConfig, classSymbol, implicitLifetime,
+                isSkippedType ?? (static _ => false));
 
             // IOC040/IOC006/IOC008/IOC009
             DiagnosticRules.ValidateDependencyRedundancy(context, classDeclaration, classSymbol, hierarchyDependencies);
@@ -368,9 +373,16 @@ internal static class DiagnosticsRunner
                         .Any(attr => AttributeTypeChecker.IsRegisterAsAttribute(attr));
                     var isHostedService = TypeAnalyzer.IsAssignableFromIHostedService(currentType);
                     var (hasLifetimeAttribute, _, _, _) = ServiceDiscovery.GetLifetimeAttributes(currentType);
+                    // [Inject] fields count as service intent only without [InjectConfiguration] fields,
+                    // as in ServiceIntentEvaluator: the registration side emits nothing for the mixed case.
+                    var hasInjectConfigurationFields =
+                        ServiceDiscovery.HasInjectConfigurationFieldsAcrossPartialClasses(currentType);
+                    var hasInjectIntent = (hasInjectFields && !hasInjectConfigurationFields) ||
+                                          ServiceIntentEvaluator.HasManualRegistrationIntent(currentType,
+                                              hasInjectFields, hasInjectConfigurationFields);
                     var hasExplicitServiceIntent = hasConditionalServiceAttribute || hasRegisterAsAllAttribute ||
                                                    hasRegisterAsAttribute || hasLifetimeAttribute || isHostedService ||
-                                                   hasInjectFields || hasDependsOnAttribute;
+                                                   hasInjectIntent || hasDependsOnAttribute;
                     if (hasExplicitServiceIntent)
                     {
                         allRegisteredServices.Add(typeName);
@@ -465,7 +477,8 @@ internal static class DiagnosticsRunner
                     ValidateDependenciesComplete(context, serviceInfo.ClassDeclaration, hierarchyDependencies,
                         allRegisteredServices, allImplementations, serviceLifetimes, diagnosticConfig,
                         serviceInfo.SemanticModel, serviceInfo.ClassSymbol, implicitLifetime,
-                        compilation, autoDepsOptions, isTestProject);
+                        compilation, autoDepsOptions, isTestProject,
+                        type => TypeSkipEvaluator.ShouldSkipRegistration(type, compilation, styleOptions));
 
                     // IOC068: Suggest DependsOn for types with DI-like constructors
                     if (!isTestProject && diagnosticConfig.DiagnosticsEnabled)

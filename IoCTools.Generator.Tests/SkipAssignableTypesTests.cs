@@ -72,6 +72,42 @@ namespace Test
         reg.Should().BeNull("Mediator/MediatR handlers are skipped for registration");
     }
 
+    [Theory]
+    [InlineData("IRequestHandler")]
+    [InlineData("INotificationHandler")]
+    [InlineData("IStreamRequestHandler")]
+    [InlineData("IPipelineBehavior")]
+    public void UserNamespace_IRequestHandler_IsRegistered(string interfaceName)
+    {
+        // An application interface that shares a simple name with a mediator interface is not a
+        // mediator handler. The default skip list names the Mediator and MediatR types only.
+        var code = $@"
+using IoCTools.Abstractions.Annotations;
+
+namespace App.Messaging {{ public interface {interfaceName}<TReq, TRes> {{ }} }}
+
+namespace Test
+{{
+    public class CreateUser {{ }}
+    public class CreateResult {{ }}
+
+    [Scoped]
+    public partial class CreateUserHandler : App.Messaging.{interfaceName}<CreateUser, CreateResult> {{ }}
+
+    [Scoped]
+    [DependsOn<App.Messaging.{interfaceName}<CreateUser, CreateResult>>]
+    public partial class Consumer {{ }}
+}}
+";
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(code);
+
+        result.HasErrors.Should().BeFalse();
+        result.GetDiagnosticsByCode("IOC001").Should().BeEmpty();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("global::Test.CreateUserHandler");
+        registration.Should().Contain($"global::App.Messaging.{interfaceName}<global::Test.CreateUser, global::Test.CreateResult>");
+    }
+
     [Fact]
     public void Can_Add_Custom_SkipAssignableType_Via_Options()
     {
@@ -92,6 +128,64 @@ namespace IoCTools.Generator.Configuration { public static class GeneratorOption
         result.HasErrors.Should().BeFalse();
         var reg = result.GetServiceRegistrationSource();
         if (reg != null) reg.Content.Should().NotContain("Concrete");
+    }
+
+    [Fact]
+    public void UserNamespaceEndingInMediator_IRequestHandler_IsRegistered()
+    {
+        // An application with its own mediator types in a namespace that ends in "Mediator" does not
+        // use the Mediator package. The default entry Mediator.IRequestHandler`2 is not its interface.
+        var code = @"
+using IoCTools.Abstractions.Annotations;
+
+namespace App.Mediator { public interface IRequestHandler<TReq, TRes> { } }
+
+namespace Test
+{
+    public class CreateUser { }
+    public class CreateResult { }
+
+    [Scoped]
+    public partial class CreateUserHandler : App.Mediator.IRequestHandler<CreateUser, CreateResult> { }
+}
+";
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(code);
+
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetRequiredServiceRegistrationSource().Content;
+        registration.Should().Contain("global::Test.CreateUserHandler");
+        registration.Should().Contain("global::App.Mediator.IRequestHandler<global::Test.CreateUser, global::Test.CreateResult>");
+    }
+
+    [Theory]
+    [InlineData("App.Handlers.IHandler`1", false)]
+    [InlineData("IHandler`1", false)]
+    [InlineData("Handlers.IHandler`1", true)]
+    [InlineData("Other.IHandler`1", true)]
+    public void Custom_GenericEntryWithArity_MatchesFullNamespaceOrSimpleName(string entry,
+        bool expectRegistered)
+    {
+        // A generic entry is a metadata name: the full namespace with the name and arity, or the name
+        // and arity alone. A qualifier that is not the full namespace of the type does not match.
+        var code = @"
+using IoCTools.Abstractions.Annotations;
+namespace App.Handlers { public interface IHandler<T> { } }
+namespace Test
+{
+    public class Message { }
+    [Scoped]
+    public partial class MessageHandler : App.Handlers.IHandler<Message> { }
+}
+";
+        code += $@"
+namespace IoCTools.Generator.Configuration {{ public static class GeneratorOptions {{ public const string SkipAssignableTypesAdd = ""{entry}""; }} }}
+";
+        var result = SourceGeneratorTestHelper.CompileWithGenerator(code);
+
+        result.HasErrors.Should().BeFalse();
+        var registration = result.GetServiceRegistrationSource()?.Content ?? string.Empty;
+        if (expectRegistered) registration.Should().Contain("MessageHandler");
+        else registration.Should().NotContain("MessageHandler");
     }
 
     [Fact]
