@@ -17,10 +17,10 @@
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <DevelopmentDependency>true</DevelopmentDependency>
         <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-        <Version>1.9.1</Version>
-        <PackageVersion>1.9.1</PackageVersion>
-        <AssemblyVersion>1.9.0.0</AssemblyVersion>
-        <FileVersion>1.9.0.0</FileVersion>
+        <Version>1.10.0</Version>
+        <PackageVersion>1.10.0</PackageVersion>
+        <AssemblyVersion>1.10.0.0</AssemblyVersion>
+        <FileVersion>1.10.0.0</FileVersion>
         <Title>IoC Tools Generator Package</Title>
         <Description>Advanced .NET source generator that automates dependency injection configuration and service registration. Features comprehensive diagnostic validation, inheritance support, and zero-runtime overhead.</Description>
         <Copyright>MIT</Copyright>
@@ -29,7 +29,7 @@
         <RepositoryType>git</RepositoryType>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
-        <PackageReleaseNotes>v1.9.1: Fixed — generated [InjectConfiguration] binding now parses DateTime / DateTimeOffset / TimeSpan default values with CultureInfo.InvariantCulture (DateTime / DateTimeOffset also use DateTimeStyles.RoundtripKind), preventing locale-dependent parse failures on non-en-US hosts (#7, PR #8). Carries forward 1.9.0 IoCTools.Testing work and the 1.8.0 [InjectConfiguration] null-fallback behavior change. See CHANGELOG.md.</PackageReleaseNotes>
+        <PackageReleaseNotes>v1.10.0: behavior changes. IOC012 (Error; IoCToolsLifetimeValidationSeverity changes it) now fires for a hosted service with a scoped dependency. IOC002 (Error; IoCToolsManualSeverity changes it) now fires for a consumer of a class that has [InjectConfiguration] fields and no lifetime or registration attribute. IOC113 (Error) reports an auto-deps profile type that cannot be resolved. [ConditionalService] classes on one interface no longer share an if / else-if chain when, for example, one depends on the environment and another on a configuration value. Each match is then registered, and the one registered last is resolved. Fixed: fields in a second file of a partial class, application interfaces with a mediator-like name, the IOC086 advice, which left out the call of the generated extension method. New: TDIAG09. See CHANGELOG.md.</PackageReleaseNotes>
     </PropertyGroup>
 
     <ItemGroup>
